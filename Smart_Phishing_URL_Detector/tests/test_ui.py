@@ -119,5 +119,52 @@ class TestHtmlBuilders(unittest.TestCase):
         self.assertIn("Phishing", ui.category_badge_html("phishing"))
 
 
+class TestButtonStyle(unittest.TestCase):
+    """Uiverse happy-turtle-32 buttons: Python-only, scoped selectors."""
+
+    def test_credit_comment_present(self):
+        source = (Path(__file__).resolve().parent.parent / "ui.py").read_text(
+            encoding="utf-8")
+        self.assertIn(
+            "# From Uiverse.io by doniaskima - "
+            "https://uiverse.io/doniaskima/happy-turtle-32", source)
+        self.assertIn(
+            "# MIT License, Copyright (c) doniaskima (doniaskima)", source)
+
+    def test_button_css_shape_and_animation(self):
+        css = ui.button_css()
+        for needle in ("border-radius: 999px", "text-transform: uppercase",
+                       "font-weight: 900", "overflow: hidden",
+                       "cubic-bezier(0.87, 0, 0.13, 1)",
+                       "transform: translateY(101%)",
+                       "transform: translateY(0)"):
+            self.assertIn(needle, css)
+
+    def test_button_css_scoped_to_streamlit_buttons(self):
+        css = ui.button_css()
+        for selector in (".stButton > button",
+                         '[data-testid="stDownloadButton"] > button',
+                         '[data-testid="stFormSubmitButton"] > button',
+                         '[data-testid="stSidebar"] .stButton > button',
+                         'button[kind="primary"]',
+                         ":focus-visible", ":disabled", ":active"):
+            self.assertIn(selector, css)
+        # No generic Uiverse class that could collide with other styles.
+        self.assertNotIn(".btn-53", css)
+
+    def test_button_css_in_global_css_after_legacy_rules(self):
+        css = ui.global_css()
+        self.assertIn("pg-btn", css)
+        self.assertGreater(css.index("pg-btn"),
+                           css.index("border-radius: 10px; font-weight: 650"))
+
+    def test_no_css_or_html_files_in_app_dir(self):
+        app_dir = Path(__file__).resolve().parent.parent
+        offenders = [str(p) for p in app_dir.rglob("*")
+                     if p.suffix.lower() in (".css", ".html", ".htm")
+                     and "__pycache__" not in p.parts]
+        self.assertEqual(offenders, [])
+
+
 if __name__ == "__main__":
     unittest.main()

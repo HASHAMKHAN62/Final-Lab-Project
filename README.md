@@ -60,6 +60,13 @@ Dataset source: https://www.kaggle.com/datasets/sid321axn/malicious-urls-dataset
 (`malicious_phish.csv`, 651,191 original records; 641,119 after
 cleaning — see the About page for the full breakdown).
 
+All buttons (sidebar navigation, scanner, history actions, CSV export)
+use a pill-shaped slide-reveal hover style adapted in Python from
+Uiverse.io by doniaskima (happy-turtle-32, MIT License) —
+https://uiverse.io/doniaskima/happy-turtle-32 — scoped to Streamlit's
+real button elements in `ui.py` (`button_css()`), with no separate
+CSS/HTML files.
+
 Presentation code lives in `Smart_Phishing_URL_Detector/ui.py` and the
 dark theme tokens in `Smart_Phishing_URL_Detector/.streamlit/config.toml`;
 detection logic (`features.py`, `threat_intel.py`, `hybrid_detector.py`)
