@@ -9,10 +9,11 @@ cross-validation, dataset split, and data-derived insights -- all from
 the real models/metrics.json). Phase 4: the Scan History page
 (persistent local SQLite records via scan_history.py, with search,
 category/threat-status/date filters, threat-priority sorting, stored
-report detail, confirmed delete/clear, and CSV export). Phase 5: the About Project page
-(hero with real headline stats, objectives, dataset, categories, models,
-VirusTotal integration, architecture flow, module map, tech stack,
-group members, limitations).
+report detail, confirmed delete/clear, and CSV export). Phase 5 (full spec): the About Project and System Architecture page
+(hero, project overview/objectives, categories, ML engine, training
+dataset with Kaggle source, VirusTotal, architecture incl. SQLite
+storage, tech stack, workflow, real project team/instructor,
+limitations and future scope).
 
 - Local ML: Random Forest (primary) + Logistic Regression (baseline),
   four categories -- benign, defacement, phishing, malware.
@@ -78,17 +79,17 @@ VT_STATUS_LABELS = {
 
 
 # ---------------------------------------------------------------------------
-# Group members shown on the About Project page.
-# EDIT ME: replace the placeholders below with the real team names and
-# roles (add or remove entries as needed). No other code change is
-# required; the About page renders one card per entry.
+# Project team shown on the About Project page (Phase 5 full spec).
+# Names only: no invented roles, biographies, or photographs. Edit this
+# list to change the team cards; no other code change is required.
 # ---------------------------------------------------------------------------
 GROUP_MEMBERS = [
-    {"name": "Group Member 1", "role": "—"},
-    {"name": "Group Member 2", "role": "—"},
-    {"name": "Group Member 3", "role": "—"},
-    {"name": "Group Member 4", "role": "—"},
+    {"name": "Hasham Khan"},
+    {"name": "Noor Ullah"},
+    {"name": "Sameer Ali Khan"},
 ]
+PROJECT_INSTRUCTOR = "Areej Bashir Khan"
+PROJECT_UNIVERSITY = "COMSATS University Islamabad, Abbottabad Campus"
 
 
 @st.cache_resource
@@ -1392,8 +1393,12 @@ def render_history(metrics):
 
 
 def render_about(metrics):
-    """Phase 5 About Project page. Presentation only; numbers come from
-    the real metrics.json passed in (honest fallback when missing)."""
+    """Phase 5 (full spec) About Project and System Architecture page.
+
+    Presentation only; numbers come from the real metrics.json passed
+    in (honest fallback when missing). Project facts (team, instructor,
+    university, dataset source) are exactly as supplied for the project.
+    """
     stats = ui.about_stats(metrics)
 
     st.markdown(ui.hero_html(stats), unsafe_allow_html=True)
@@ -1411,7 +1416,8 @@ def render_about(metrics):
         ui.stat_card_html(
             "alert", "Phishing recall",
             ui.format_percent(stats["phishing_recall"]),
-            "Share of phishing URLs caught", accent=ui.COLORS["danger"]),
+            "Share of phishing URLs caught (held-out)",
+            accent=ui.COLORS["danger"]),
         ui.stat_card_html(
             "scanner", "Lexical features",
             str(stats["feature_count"]),
@@ -1420,39 +1426,33 @@ def render_about(metrics):
     ])
 
     st.markdown(ui.section_header_html(
+        "ABOUT THE PROJECT",
+        "What PHISHGUARD AI does, and what it deliberately does not claim."),
+        unsafe_allow_html=True)
+    st.markdown(ui.about_overview_html(), unsafe_allow_html=True)
+
+    st.markdown(ui.section_header_html(
         "Project objectives",
-        "What PHISHGUARD AI is built to do, and what it deliberately "
-        "does not claim."), unsafe_allow_html=True)
+        "Only functionality that actually exists in the project."),
+        unsafe_allow_html=True)
     st.markdown(ui.objectives_html(), unsafe_allow_html=True)
 
     st.markdown(ui.section_header_html(
-        "Dataset",
-        "Kaggle malicious URLs dataset (malicious_phish.csv), cleaned "
-        "and split before training."), unsafe_allow_html=True)
-    st.markdown(ui.dataset_facts_html(ui.dataset_facts(metrics)),
-                unsafe_allow_html=True)
-    st.caption(
-        "Cleaning removes missing URL/category values, unexpected "
-        "categories, empty URL strings, and duplicate URLs. URLs are "
-        "canonicalised before feature counting: the scheme is stripped "
-        "and recorded only as the is_https feature, so "
-        "https://example.com/login and example.com/login produce the "
-        "same features apart from is_https — matching the scheme-less "
-        "URLs in the training data.")
-
-    st.markdown(ui.section_header_html(
-        "Four classification categories",
+        "URL CLASSIFICATION CATEGORIES",
         "Every scanned URL is classified into exactly one of these."),
         unsafe_allow_html=True)
     st.markdown(ui.category_cards_html(ui.category_cards_data(metrics)),
                 unsafe_allow_html=True)
 
     st.markdown(ui.section_header_html(
-        "Machine learning models",
+        "MACHINE LEARNING ENGINE",
         "Both models use the same 11 lexical features and the same "
-        "stratified 80/20 split; evaluation uses accuracy, precision, "
-        "recall, F1, confusion matrices, and phishing recall, with "
-        "3-fold stratified cross-validation on the training set."),
+        "stratified 80/20 split. Using two models enables a direct "
+        "comparison: a simple linear baseline against a tree ensemble, "
+        "evaluated identically (accuracy, precision, recall, F1, "
+        "confusion matrices, phishing recall; 3-fold stratified "
+        "cross-validation on the training set). Metrics below are "
+        "held-out test results from models/metrics.json."),
         unsafe_allow_html=True)
     st.markdown(ui.model_cards_html(ui.model_cards_data(metrics)),
                 unsafe_allow_html=True)
@@ -1465,6 +1465,22 @@ def render_about(metrics):
         "Model files are not committed to git, so a fresh clone runs "
         "with the shipped Logistic Regression baseline only until "
         "python train_models.py is run.")
+
+    st.markdown(ui.section_header_html(
+        "TRAINING DATASET",
+        "Kaggle malicious URLs dataset. Original size, processed size, "
+        "and the extracted feature count are kept distinct below."),
+        unsafe_allow_html=True)
+    st.markdown(ui.dataset_facts_html(ui.dataset_facts(metrics)),
+                unsafe_allow_html=True)
+    st.caption(
+        "Cleaning removes missing URL/category values, unexpected "
+        "categories, empty URL strings, and duplicate URLs. URLs are "
+        "canonicalised before feature counting: the scheme is stripped "
+        "and recorded only as the is_https feature, so "
+        "https://example.com/login and example.com/login produce the "
+        "same features apart from is_https — matching the scheme-less "
+        "URLs in the training data.")
 
     st.markdown(ui.section_header_html(
         "VirusTotal integration",
@@ -1494,9 +1510,12 @@ def render_about(metrics):
         unsafe_allow_html=True)
 
     st.markdown(ui.section_header_html(
-        "System architecture",
-        "From pasted URL to explained hybrid report."), unsafe_allow_html=True)
+        "SYSTEM ARCHITECTURE",
+        "The real detection workflow, from pasted URL to stored scan "
+        "record. VirusTotal is the only external provider integrated."),
+        unsafe_allow_html=True)
     st.markdown(ui.architecture_html(), unsafe_allow_html=True)
+    st.markdown(ui.architecture_layers_html(), unsafe_allow_html=True)
     st.markdown(ui.module_map_html(), unsafe_allow_html=True)
 
     st.markdown(ui.section_header_html(
@@ -1505,17 +1524,27 @@ def render_about(metrics):
     st.markdown(ui.tech_stack_html(), unsafe_allow_html=True)
 
     st.markdown(ui.section_header_html(
-        "Group members",
-        "AI Lab, COMSATS University Islamabad, Abbottabad Campus. "
-        "Edit GROUP_MEMBERS at the top of app.py to list the team."),
+        "HOW PHISHGUARD AI WORKS",
+        "Step by step. An unavailable API result is different from a "
+        "clean result, and an unlisted URL is not automatically safe."),
         unsafe_allow_html=True)
-    st.markdown(ui.group_members_html(GROUP_MEMBERS), unsafe_allow_html=True)
+    st.markdown(ui.workflow_html(), unsafe_allow_html=True)
 
     st.markdown(ui.section_header_html(
-        "Limitations & responsible use",
-        "Stated plainly, because a screening tool is only useful if "
-        "its limits are known."), unsafe_allow_html=True)
+        "PROJECT TEAM",
+        "Artificial Intelligence project — COMSATS University "
+        "Islamabad, Abbottabad Campus."), unsafe_allow_html=True)
+    st.markdown(ui.project_team_html(
+        GROUP_MEMBERS, PROJECT_INSTRUCTOR, PROJECT_UNIVERSITY),
+        unsafe_allow_html=True)
+
+    st.markdown(ui.section_header_html(
+        "LIMITATIONS AND FUTURE SCOPE",
+        "Implemented limits first; proposed improvements are labelled "
+        "as future work, not current features."),
+        unsafe_allow_html=True)
     st.markdown(ui.limitations_html(), unsafe_allow_html=True)
+    st.markdown(ui.future_improvements_html(), unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------

@@ -41,13 +41,24 @@ navigation:
   sorting; a stored-report detail view (never re-run); confirmed
   individual delete and clear-history; and CSV export of the filtered
   records only.
-- **About Project** — project introduction with real headline stats,
-  objectives, dataset details, the four categories, both ML models and
-  the 11 lexical features, VirusTotal/hybrid explanation, architecture
-  flow and module map, technology stack, group members, and
-  limitations/responsible use. To list the team, edit `GROUP_MEMBERS`
-  at the top of `Smart_Phishing_URL_Detector/app.py` (placeholder
-  entries ship by default; no other code change is needed).
+- **About Project** — "ABOUT PHISHGUARD AI": project overview and
+  objectives, the four classification categories, the machine-learning
+  engine (both models, real held-out metrics, 11 lexical features),
+  training-dataset details, VirusTotal/hybrid explanation, system
+  architecture (including local SQLite scan-history storage) and module
+  map, technology stack, step-by-step workflow, project team, and
+  limitations/future scope (future items labelled as proposed, not
+  implemented).
+
+Project team: Hasham Khan, Noor Ullah, and Sameer Ali Khan.
+Instructor: Areej Bashir Khan. COMSATS University Islamabad, Abbottabad
+Campus. (Edit `GROUP_MEMBERS` at the top of
+`Smart_Phishing_URL_Detector/app.py` to change the team cards; names
+only — no invented roles or biographies.)
+
+Dataset source: https://www.kaggle.com/datasets/sid321axn/malicious-urls-dataset
+(`malicious_phish.csv`, 651,191 original records; 641,119 after
+cleaning — see the About page for the full breakdown).
 
 Presentation code lives in `Smart_Phishing_URL_Detector/ui.py` and the
 dark theme tokens in `Smart_Phishing_URL_Detector/.streamlit/config.toml`;
