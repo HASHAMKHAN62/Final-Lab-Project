@@ -1339,7 +1339,7 @@ def render_history(metrics):
             help="Downloads only the records matching the current filters. "
                  "Full URLs are included; no API secrets are exported.")
     with action_b:
-        if st.button("Clear history", width="stretch",
+        if st.button("Clear history", type="primary", width="stretch",
                      key="history_clear"):
             st.session_state["history_confirm_clear"] = True
     with action_c:
@@ -1431,7 +1431,7 @@ def render_history(metrics):
                          key="history_delete_cancel"):
                 st.session_state["history_confirm_delete_id"] = None
                 st.rerun()
-    elif st.button(f"Delete scan #{selected_id}", key="history_delete"):
+    elif st.button(f"Delete scan #{selected_id}", type="primary", key="history_delete"):
         st.session_state["history_confirm_delete_id"] = selected_id
         st.rerun()
 

@@ -2254,6 +2254,175 @@ def future_improvements_html(items=None):
 
 
 
+# From Uiverse.io by doniaskima - https://uiverse.io/doniaskima/happy-turtle-32
+# MIT License, Copyright (c) doniaskima (doniaskima)
+def button_css():
+    """Uiverse happy-turtle-32 button style, adapted for Streamlit.
+
+    All code lives in this Python module (no .css/.html files and no
+    custom HTML buttons): the scoped ``pg-btn`` rules below are emitted
+    as a Python string and applied to Streamlit's real button elements,
+    so callbacks and session state keep working. Streamlit button
+    labels are plain text, so the original per-letter ``<span>`` stagger
+    cannot be reproduced literally inside ``st.button``; the pill shape,
+    uppercase 900-weight label, and the signature slide-reveal hover
+    (white overlay sweeping up with
+    ``cubic-bezier(0.87, 0, 0.13, 1)`` over 0.2s while the label lifts
+    and recolours) are preserved. Colours are mapped onto the
+    PHISHGUARD AI theme: default buttons are near-black with a light
+    reveal, primary buttons keep the red-orange identity with a white
+    reveal, and the active sidebar item stays unambiguously red.
+    These rules are emitted after the older button rules in
+    ``global_css()`` so they win the cascade for every button.
+    """
+    c = COLORS
+    return f"""
+  /* pg-btn: Uiverse happy-turtle-32, scoped to Streamlit buttons only */
+  .stButton > button,
+  [data-testid="stDownloadButton"] > button,
+  [data-testid="stFormSubmitButton"] > button,
+  [data-testid="stLinkButton"] > a,
+  [data-testid="stSidebar"] .stButton > button {{
+    position: relative; isolation: isolate; overflow: hidden;
+    display: inline-flex; align-items: center; justify-content: center;
+    gap: .45rem; box-sizing: border-box; max-width: 100%;
+    min-height: 2.9rem; padding: .72rem 1.5rem;
+    border: 1px solid {c["border"]} !important; border-radius: 999px !important;
+    background: #000000 !important; color: {c["text"]} !important;
+    font-family: inherit; font-size: .82rem; font-weight: 900;
+    line-height: 1.25; letter-spacing: .1em; text-align: center;
+    text-transform: uppercase; white-space: normal; overflow-wrap: anywhere;
+    cursor: pointer; -webkit-tap-highlight-color: transparent;
+    transition: color .2s cubic-bezier(0.87, 0, 0.13, 1),
+      letter-spacing .2s cubic-bezier(0.87, 0, 0.13, 1),
+      border-color .2s cubic-bezier(0.87, 0, 0.13, 1),
+      transform .2s cubic-bezier(0.87, 0, 0.13, 1);
+  }}
+  .stButton > button::before,
+  [data-testid="stDownloadButton"] > button::before,
+  [data-testid="stFormSubmitButton"] > button::before,
+  [data-testid="stLinkButton"] > a::before,
+  [data-testid="stSidebar"] .stButton > button::before {{
+    content: ""; position: absolute; inset: 0; z-index: 0;
+    background: {c["text"]}; border-radius: inherit;
+    transform: translateY(101%);
+    transition: transform .2s cubic-bezier(0.87, 0, 0.13, 1);
+  }}
+  .stButton > button > div, .stButton > button p, .stButton > button svg,
+  [data-testid="stDownloadButton"] > button > div,
+  [data-testid="stDownloadButton"] > button p,
+  [data-testid="stDownloadButton"] > button svg,
+  [data-testid="stFormSubmitButton"] > button > div,
+  [data-testid="stFormSubmitButton"] > button p,
+  [data-testid="stLinkButton"] > a > div, [data-testid="stLinkButton"] > a p {{
+    position: relative; z-index: 1; margin: 0;
+    transition: transform .2s cubic-bezier(0.87, 0, 0.13, 1),
+      color .2s cubic-bezier(0.87, 0, 0.13, 1);
+  }}
+  .stButton > button:hover:not(:disabled),
+  [data-testid="stDownloadButton"] > button:hover:not(:disabled),
+  [data-testid="stFormSubmitButton"] > button:hover:not(:disabled),
+  [data-testid="stLinkButton"] > a:hover,
+  [data-testid="stSidebar"] .stButton > button:hover:not(:disabled) {{
+    color: #080808 !important; border-color: {c["text"]} !important;
+    letter-spacing: .13em;
+  }}
+  .stButton > button:hover:not(:disabled)::before,
+  [data-testid="stDownloadButton"] > button:hover:not(:disabled)::before,
+  [data-testid="stFormSubmitButton"] > button:hover:not(:disabled)::before,
+  [data-testid="stLinkButton"] > a:hover::before,
+  [data-testid="stSidebar"] .stButton > button:hover:not(:disabled)::before {{
+    transform: translateY(0);
+  }}
+  .stButton > button:hover:not(:disabled) > div,
+  [data-testid="stDownloadButton"] > button:hover:not(:disabled) > div,
+  [data-testid="stFormSubmitButton"] > button:hover:not(:disabled) > div,
+  [data-testid="stLinkButton"] > a:hover > div {{
+    transform: translateY(-1px);
+  }}
+  /* Primary / active: red-orange identity, white reveal, dark-red label */
+  .stButton > button[kind="primary"],
+  .stButton > button[data-testid="baseButton-primary"],
+  [data-testid="stDownloadButton"] > button[kind="primary"],
+  [data-testid="stFormSubmitButton"] > button[kind="primary"],
+  [data-testid="stSidebar"] .stButton > button[kind="primary"],
+  [data-testid="stSidebar"] .stButton > button[data-testid="baseButton-primary"] {{
+    background: {c["accent"]} !important; color: #FFFFFF !important;
+    border-color: {c["accent"]} !important;
+    box-shadow: 0 0 0 1px {c["accent"]};
+  }}
+  .stButton > button[kind="primary"]::before,
+  .stButton > button[data-testid="baseButton-primary"]::before,
+  [data-testid="stDownloadButton"] > button[kind="primary"]::before,
+  [data-testid="stFormSubmitButton"] > button[kind="primary"]::before,
+  [data-testid="stSidebar"] .stButton > button[kind="primary"]::before,
+  [data-testid="stSidebar"] .stButton > button[data-testid="baseButton-primary"]::before {{
+    background: #FFFFFF;
+  }}
+  .stButton > button[kind="primary"]:hover:not(:disabled),
+  .stButton > button[data-testid="baseButton-primary"]:hover:not(:disabled),
+  [data-testid="stDownloadButton"] > button[kind="primary"]:hover:not(:disabled),
+  [data-testid="stFormSubmitButton"] > button[kind="primary"]:hover:not(:disabled),
+  [data-testid="stSidebar"] .stButton > button[kind="primary"]:hover:not(:disabled),
+  [data-testid="stSidebar"] .stButton > button[data-testid="baseButton-primary"]:hover:not(:disabled) {{
+    color: #C81E0A !important; border-color: {c["accent"]} !important;
+  }}
+  /* Sidebar navigation: full-width, compact padding */
+  [data-testid="stSidebar"] .stButton > button {{
+    width: 100%; min-height: 2.75rem; padding: .68rem 1rem;
+    font-size: .78rem; letter-spacing: .09em;
+  }}
+  .stButton > button:focus-visible,
+  [data-testid="stDownloadButton"] > button:focus-visible,
+  [data-testid="stFormSubmitButton"] > button:focus-visible,
+  [data-testid="stLinkButton"] > a:focus-visible,
+  [data-testid="stSidebar"] .stButton > button:focus-visible {{
+    outline: 2px solid {c["accent_secondary"]} !important;
+    outline-offset: 3px;
+  }}
+  .stButton > button:active:not(:disabled),
+  [data-testid="stDownloadButton"] > button:active:not(:disabled),
+  [data-testid="stFormSubmitButton"] > button:active:not(:disabled),
+  [data-testid="stLinkButton"] > a:active,
+  [data-testid="stSidebar"] .stButton > button:active:not(:disabled) {{
+    transform: translateY(1px) scale(.985);
+  }}
+  .stButton > button:disabled,
+  [data-testid="stDownloadButton"] > button:disabled,
+  [data-testid="stFormSubmitButton"] > button:disabled,
+  [data-testid="stSidebar"] .stButton > button:disabled {{
+    opacity: .45; cursor: not-allowed; letter-spacing: .1em;
+  }}
+  .stButton > button:disabled::before,
+  [data-testid="stDownloadButton"] > button:disabled::before,
+  [data-testid="stFormSubmitButton"] > button:disabled::before,
+  [data-testid="stSidebar"] .stButton > button:disabled::before {{
+    transform: translateY(101%);
+  }}
+  @media (max-width: 760px) {{
+    .stButton > button,
+    [data-testid="stDownloadButton"] > button,
+    [data-testid="stFormSubmitButton"] > button,
+    [data-testid="stLinkButton"] > a {{
+      min-height: 2.65rem; padding: .62rem .9rem;
+      font-size: .76rem; letter-spacing: .08em;
+    }}
+  }}
+  @media (prefers-reduced-motion: reduce) {{
+    .stButton > button, .stButton > button::before, .stButton > button > div,
+    [data-testid="stDownloadButton"] > button,
+    [data-testid="stDownloadButton"] > button::before,
+    [data-testid="stFormSubmitButton"] > button,
+    [data-testid="stFormSubmitButton"] > button::before,
+    [data-testid="stLinkButton"] > a, [data-testid="stLinkButton"] > a::before,
+    [data-testid="stSidebar"] .stButton > button,
+    [data-testid="stSidebar"] .stButton > button::before {{
+      transition: none;
+    }}
+  }}
+"""
+
+
 def global_css():
     c = COLORS
     return f"""
@@ -2523,6 +2692,7 @@ def global_css():
     .pg-scan-panel {{ padding: 16px 14px 4px; }}
   }}
 
+{button_css()}
 </style>
 """
 
