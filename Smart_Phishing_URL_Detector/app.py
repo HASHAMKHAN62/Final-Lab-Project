@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import joblib
@@ -7,6 +8,8 @@ import pandas as pd
 import streamlit as st
 
 from features import FEATURE_NAMES, extract_url_features, validate_url
+from hybrid_detector import combine_results
+from threat_intel import lookup_url, resolve_api_key
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -75,6 +78,118 @@ def set_scanner_url(sample_url):
     st.session_state["scanner_url"] = sample_url
 
 
+def get_virustotal_api_key():
+    """Read the VirusTotal key from Streamlit secrets, else the environment.
+
+    Expected .streamlit/secrets.toml format (never commit that file):
+
+        [VIRUSTOTAL]
+        API_KEY = "YOUR_API_KEY"
+
+    Any missing file/section/key returns None instead of crashing; the
+    VIRUSTOTAL_API_KEY environment variable is the fallback. The key is
+    never displayed.
+    """
+    try:
+        key = st.secrets["VIRUSTOTAL"]["API_KEY"]
+        if key and str(key).strip():
+            return str(key).strip()
+    except Exception:
+        pass
+    return resolve_api_key()
+
+
+def predict_with_model(model, vector):
+    """Return (category, {category: probability}) for one loaded model."""
+    prediction = int(model.predict(vector)[0])
+    category = CATEGORY_NAMES[prediction]
+    raw_probabilities = model.predict_proba(vector)[0]
+    # Map probabilities through the model's own class order rather than
+    # assuming column i is always category i.
+    classes = [int(c) for c in getattr(model, "classes_", range(len(raw_probabilities)))]
+    probability_by_category = {
+        CATEGORY_NAMES[cls]: float(raw_probabilities[i])
+        for i, cls in enumerate(classes)
+        if 0 <= cls < len(CATEGORY_NAMES)
+    }
+    return category, probability_by_category
+
+
+VT_STATUS_LABELS = {
+    "threat_detected": "Threat detected",
+    "suspicious": "Suspicious",
+    "no_known_threat": "No known threat found",
+    "unknown": "Unknown (no VirusTotal report)",
+    "api_unavailable": "API unavailable",
+    "not_configured": "Not configured",
+    "invalid_url": "Invalid URL",
+}
+
+
+def render_virustotal_section(result):
+    st.subheader("VirusTotal Results")
+    label = VT_STATUS_LABELS.get(result.status, result.status)
+    if result.status == "threat_detected":
+        st.error(f"Threat detection status: **{label}**")
+    elif result.status == "suspicious":
+        st.warning(f"Threat detection status: **{label}**")
+    elif result.status == "no_known_threat":
+        st.success(f"Threat detection status: **{label}**")
+    else:
+        st.info(f"Threat detection status: **{label}**")
+    st.write(result.message)
+
+    if result.status == "not_configured":
+        st.markdown(
+            "To enable the external check, create "
+            "`Smart_Phishing_URL_Detector/.streamlit/secrets.toml` locally "
+            "(it is gitignored -- never commit it) with:"
+        )
+        st.code('[VIRUSTOTAL]\nAPI_KEY = "YOUR_API_KEY"', language="toml")
+        st.markdown(
+            "Alternatively set the `VIRUSTOTAL_API_KEY` environment variable. "
+            "Get a free key from your VirusTotal account's API key page."
+        )
+        return
+
+    if result.total_vendors:
+        col1, col2, col3, col4, col5 = st.columns(5)
+        col1.metric("Malicious", result.malicious)
+        col2.metric("Suspicious", result.suspicious)
+        col3.metric("Harmless", result.harmless)
+        col4.metric("Undetected", result.undetected)
+        col5.metric("Total vendors", result.total_vendors)
+    if result.last_analysis_date:
+        analysed = datetime.fromtimestamp(
+            result.last_analysis_date, tz=timezone.utc
+        ).strftime("%Y-%m-%d %H:%M UTC")
+        st.write(f"Last VirusTotal analysis: {analysed}")
+    if result.from_cache:
+        st.caption("Result reused from the in-memory cache (1 hour) to respect API rate limits.")
+    st.caption(
+        "VirusTotal is only queried for an existing report; the URL is not "
+        "submitted for scanning and is never visited by this app."
+    )
+
+
+def render_hybrid_section(hybrid):
+    st.subheader("Hybrid Analysis")
+    text = f"**{hybrid.headline}**\n\n{hybrid.explanation}"
+    if hybrid.level == "danger":
+        st.error(text)
+    elif hybrid.level in ("warning", "caution"):
+        st.warning(text)
+    elif hybrid.level == "ok":
+        st.success(text)
+    else:
+        st.info(text)
+    if hybrid.conflict:
+        st.warning(
+            "The local ML prediction and the VirusTotal evidence disagree. "
+            "Both are shown separately above; neither has been relabelled."
+        )
+
+
 st.set_page_config(page_title="Smart Phishing URL Detector", layout="wide")
 st.title("Smart Phishing URL Detector")
 st.caption("COMSATS University Islamabad - Abbottabad Campus | AI Lab")
@@ -138,6 +253,14 @@ with tab1:
     ):
         column.button(label, on_click=set_scanner_url, args=(sample_url,))
 
+    vt_enabled = st.toggle(
+        "Check VirusTotal (external threat intelligence)",
+        value=True,
+        key="vt_enabled",
+        help="Looks up an existing VirusTotal report for the URL. "
+        "Turn off to stay fully offline or save API quota.",
+    )
+
     active_model = models[model_name]
     if st.button("Scan URL", type="primary"):
         is_valid, error_message = validate_url(url)
@@ -146,18 +269,19 @@ with tab1:
         else:
             features = extract_url_features(url)
             vector = pd.DataFrame([features])[FEATURE_NAMES]
-            prediction = int(active_model.predict(vector)[0])
-            predicted_category = CATEGORY_NAMES[prediction]
 
-            # Map probabilities through the model's own class order rather
-            # than assuming column i is always category i.
-            raw_probabilities = active_model.predict_proba(vector)[0]
-            classes = [int(c) for c in getattr(active_model, "classes_", range(len(raw_probabilities)))]
-            probability_by_category = {
-                CATEGORY_NAMES[cls]: float(raw_probabilities[i])
-                for i, cls in enumerate(classes)
-                if 0 <= cls < len(CATEGORY_NAMES)
-            }
+            # Predict with every available model so Logistic Regression and
+            # Random Forest results are shown side by side; the selected
+            # model remains the primary verdict and drives the charts below.
+            ml_predictions = {}
+            for label, model in models.items():
+                category, probs = predict_with_model(model, vector)
+                ml_predictions[label] = {
+                    "category": category,
+                    "probabilities": probs,
+                }
+            predicted_category = ml_predictions[model_name]["category"]
+            probability_by_category = ml_predictions[model_name]["probabilities"]
             probabilities = [probability_by_category.get(name, 0.0) for name in CATEGORY_NAMES]
 
             # Colour by risk: green is reserved for benign verdicts.
@@ -170,6 +294,40 @@ with tab1:
                 st.error(verdict)
             st.write(CATEGORY_ADVICE[predicted_category])
             st.info(f"Phishing probability: **{probability_by_category.get('phishing', 0.0):.2%}**")
+
+            st.subheader("Machine Learning Results")
+            ml_rows = []
+            for label, prediction_result in ml_predictions.items():
+                probs = prediction_result["probabilities"]
+                ml_rows.append({
+                    "Model": label,
+                    "Predicted category": prediction_result["category"],
+                    **{name: probs.get(name, 0.0) for name in CATEGORY_NAMES},
+                })
+            st.dataframe(
+                pd.DataFrame(ml_rows).style.format(
+                    {name: "{:.2%}" for name in CATEGORY_NAMES}
+                ),
+                use_container_width=True,
+                hide_index=True,
+            )
+            if len(ml_predictions) < len(MODEL_FILES):
+                st.caption(
+                    "Only the models present in this checkout are shown. "
+                    "Train the missing model with: " + TRAIN_COMMAND
+                )
+
+            if vt_enabled:
+                with st.spinner("Checking VirusTotal for an existing report..."):
+                    vt_result = lookup_url(url, api_key=get_virustotal_api_key())
+                render_virustotal_section(vt_result)
+                render_hybrid_section(combine_results(ml_predictions, vt_result))
+            else:
+                st.subheader("VirusTotal Results")
+                st.info(
+                    "External check disabled, so this verdict is based only "
+                    "on the local ML models."
+                )
 
             probability_frame = pd.DataFrame({
                 "Category": CATEGORY_NAMES,
@@ -269,11 +427,22 @@ so a fresh clone runs with the shipped baseline only until `python train_models.
 The held-out test set is evaluated with accuracy, precision, recall, F1, classification reports,
 confusion matrices, and phishing recall. Three-fold stratified cross-validation is training-only.
 
+### External threat intelligence (VirusTotal)
+Optionally, the scanner looks up an existing VirusTotal report for the URL
+(API v3, lookup only: the URL is never submitted for scanning and never
+visited). Vendor detections are shown separately from the ML categories --
+VirusTotal does not use the benign/defacement/phishing/malware labels -- and
+the Hybrid Analysis section explains agreements and conflicts. A missing
+report means "unknown", not safe, and an API failure never counts as benign.
+The API key is read from `.streamlit/secrets.toml` or the
+`VIRUSTOTAL_API_KEY` environment variable and is never committed or shown.
+
 ### Limitations
 - Lexical features do not prove malicious intent.
 - Dataset label noise and class imbalance may affect performance.
 - Shortened or dynamically generated URLs may evade detection.
-- Domain reputation and current page content are not evaluated.
+- Current page content is not evaluated, and VirusTotal only knows URLs
+  that vendors have already analysed.
 
 ### Responsible use
 Use predictions only as an educational screening signal. Do not use them as sole protection

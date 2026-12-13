@@ -3,3 +3,7 @@ __pycache__/
 
 # Generated ML model artifacts
 Smart_Phishing_URL_Detector/models/*.joblib
+
+# Streamlit secrets (API keys) - never commit
+.streamlit/secrets.toml
+**/.streamlit/secrets.toml
