@@ -130,6 +130,18 @@ def load_artifacts():
                     "match the four PHISHGUARD AI categories; retrain to replace it."
                 )
                 continue
+        # A stale artifact trained on an older feature set (e.g. the
+        # 11-feature model with the removed is_https feature) must not be
+        # fed 19-feature vectors: reject it with retrain guidance.
+        n_features = getattr(model, "n_features_in_", None)
+        if n_features is not None and int(n_features) != len(FEATURE_NAMES):
+            problems.append(
+                f"The {label.split(' (')[0]} model file ({filename}) was "
+                f"trained on {int(n_features)} features but the current "
+                f"feature set has {len(FEATURE_NAMES)}; run "
+                "python train_models.py to retrain it."
+            )
+            continue
         models[label] = model
     metrics = None
     if METRICS_PATH.exists():
@@ -312,7 +324,7 @@ def render_dashboard(metrics, vt_configured):
                 "Macro recall": ui.format_percent(row["macro_recall"]),
                 "Macro F1": ui.format_percent(row["macro_f1"]),
                 "Phishing recall": ui.format_percent(row["phishing_recall"]),
-            } for row in performance]), use_container_width=True, hide_index=True)
+            } for row in performance]), width="stretch", hide_index=True)
         else:
             st.markdown(ui.empty_state_html(
                 "Evaluation metrics unavailable",
@@ -363,7 +375,7 @@ MODEL_DISPLAY = [
 ]
 SAMPLE_URLS = {
     "Benign example": "https://www.wikipedia.org/",
-    "Defacement example": "http://example.com/deface/update.html",
+    "Defacement example": "http://www.example.com/index.php?option=com_content&view=article&id=70",
     "Phishing example": "https://secure-paypal-login.example.com/verify-account",
 }
 
@@ -641,7 +653,7 @@ def render_scan_details(result, metrics):
                     **{ui.CATEGORY_LABELS[c]: f"{probs.get(c, 0.0):.2%}"
                        for c in CATEGORY_NAMES},
                 })
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
         performance = ui.model_performance_rows(metrics)
         if performance:
             st.markdown("**Evaluation context (held-out test set, metrics.json)**")
@@ -650,7 +662,7 @@ def render_scan_details(result, metrics):
                 "Accuracy": ui.format_percent(row["accuracy"]),
                 "Macro F1": ui.format_percent(row["macro_f1"]),
                 "Phishing recall": ui.format_percent(row["phishing_recall"]),
-            } for row in performance]), use_container_width=True, hide_index=True)
+            } for row in performance]), width="stretch", hide_index=True)
             st.caption(
                 "Logistic Regression is a baseline with poor phishing recall; "
                 "Random Forest is the primary model when available.")
@@ -680,7 +692,7 @@ def render_scan_details(result, metrics):
                           if vt.times_submitted is not None else "—"},
                 {"Field": "Served from cache", "Value": "Yes" if vt.from_cache else "No"},
                 {"Field": "Message", "Value": vt.message},
-            ]), use_container_width=True, hide_index=True)
+            ]), width="stretch", hide_index=True)
             st.caption(
                 "Lookup only: the URL was not submitted to VirusTotal and "
                 "was never visited by this app. No API key or raw response "
@@ -740,9 +752,9 @@ def render_scanner(models, metrics, problems):
     available = _available_short_models(models)
     control_a, control_b, control_c = st.columns([1.2, 1, 2])
     with control_a:
-        scan_clicked = st.button("Scan URL", type="primary", use_container_width=True)
+        scan_clicked = st.button("Scan URL", type="primary", width="stretch")
     with control_b:
-        st.button("Clear", use_container_width=True, on_click=clear_scanner)
+        st.button("Clear", width="stretch", on_click=clear_scanner)
     with control_c:
         primary_short = st.selectbox(
             "Primary model",
@@ -757,7 +769,7 @@ def render_scanner(models, metrics, problems):
     sample_columns = st.columns(3)
     for column, (label, sample_url) in zip(sample_columns, SAMPLE_URLS.items()):
         column.button(label, on_click=set_scanner_url, args=(sample_url,),
-                      use_container_width=True)
+                      width="stretch")
 
     vt_enabled = st.toggle(
         "Check VirusTotal (external threat intelligence)",
@@ -1323,11 +1335,11 @@ def render_history(metrics):
         st.download_button(
             "Export CSV", data=ui.history_csv(filtered),
             file_name="phishguard-scan-history.csv", mime="text/csv",
-            disabled=not filtered, use_container_width=True,
+            disabled=not filtered, width="stretch",
             help="Downloads only the records matching the current filters. "
                  "Full URLs are included; no API secrets are exported.")
     with action_b:
-        if st.button("Clear history", use_container_width=True,
+        if st.button("Clear history", width="stretch",
                      key="history_clear"):
             st.session_state["history_confirm_clear"] = True
     with action_c:
@@ -1342,7 +1354,7 @@ def render_history(metrics):
         confirm_col, cancel_col = st.columns(2)
         with confirm_col:
             if st.button("Yes, delete all history", type="primary",
-                         use_container_width=True, key="history_clear_yes"):
+                         width="stretch", key="history_clear_yes"):
                 try:
                     removed = scan_history.clear_history()
                     st.session_state["history_notice"] = (
@@ -1354,7 +1366,7 @@ def render_history(metrics):
                 st.session_state["history_detail_id"] = None
                 st.rerun()
         with cancel_col:
-            if st.button("Cancel", use_container_width=True,
+            if st.button("Cancel", width="stretch",
                          key="history_clear_cancel"):
                 st.session_state["history_confirm_clear"] = False
                 st.rerun()
@@ -1400,7 +1412,7 @@ def render_history(metrics):
         confirm_col, cancel_col = st.columns(2)
         with confirm_col:
             if st.button("Yes, delete this scan", type="primary",
-                         use_container_width=True, key="history_delete_yes"):
+                         width="stretch", key="history_delete_yes"):
                 try:
                     removed = scan_history.delete_scan(selected_id)
                     st.session_state["history_notice"] = (
@@ -1415,7 +1427,7 @@ def render_history(metrics):
                 st.session_state["history_detail_id"] = None
                 st.rerun()
         with cancel_col:
-            if st.button("Cancel", use_container_width=True,
+            if st.button("Cancel", width="stretch",
                          key="history_delete_cancel"):
                 st.session_state["history_confirm_delete_id"] = None
                 st.rerun()
@@ -1478,7 +1490,7 @@ def render_about(metrics):
 
     st.markdown(ui.section_header_html(
         "MACHINE LEARNING ENGINE",
-        "Both models use the same 11 lexical features and the same "
+        "Both models use the same 19 lexical features and the same "
         "stratified 80/20 split. Using two models enables a direct "
         "comparison: a simple linear baseline against a tree ensemble, "
         "evaluated identically (accuracy, precision, recall, F1, "
@@ -1509,10 +1521,12 @@ def render_about(metrics):
         "Cleaning removes missing URL/category values, unexpected "
         "categories, empty URL strings, and duplicate URLs. URLs are "
         "canonicalised before feature counting: the scheme is stripped "
-        "and recorded only as the is_https feature, so "
-        "https://example.com/login and example.com/login produce the "
-        "same features apart from is_https — matching the scheme-less "
-        "URLs in the training data.")
+        "and is not a model feature (in the training data https was "
+        "rare for benign URLs but common for malware, so an is_https "
+        "feature taught the model that https itself is suspicious), "
+        "and host-only URLs gain the implied homepage path '/'. So "
+        "https://example.com, http://example.com and example.com "
+        "produce identical features.")
 
     st.markdown(ui.section_header_html(
         "VirusTotal integration",

@@ -51,7 +51,7 @@ def record(url="https://secure-login.example.com/verify?token=secret123",
                                     "probabilities": {lr: 0.6}},
         },
         "agreement": {"status": "disagree", "message": "They disagree."},
-        "features": {"url_length": 42, "is_https": 1},
+        "features": {"url_length": 42, "hostname_entropy": 2.5},
     }
 
 

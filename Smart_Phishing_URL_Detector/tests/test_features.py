@@ -22,15 +22,26 @@ from features import (  # noqa: E402
 
 
 class CanonicalisationTests(unittest.TestCase):
-    def test_https_and_bare_form_differ_only_in_is_https(self):
-        with_scheme = extract_url_features("https://www.wikipedia.org/")
-        bare = extract_url_features("www.wikipedia.org/")
-        for name in FEATURE_NAMES:
-            if name == "is_https":
-                self.assertEqual(with_scheme[name], 1)
-                self.assertEqual(bare[name], 0)
-            else:
-                self.assertEqual(with_scheme[name], bare[name], name)
+    def test_scheme_is_not_a_feature(self):
+        # Regression test for the is_https poison feature: https was rare
+        # for benign training URLs (0.46%) but common for malware (20.8%),
+        # so the model classified google.com/github.com as phishing ~98%.
+        self.assertNotIn("is_https", FEATURE_NAMES)
+        self.assertEqual(len(FEATURE_NAMES), 19)
+        for url in ("www.google.com", "github.com", "www.wikipedia.org",
+                    "example.com/login"):
+            self.assertEqual(extract_url_features("https://" + url),
+                             extract_url_features(url), url)
+            self.assertEqual(extract_url_features("http://" + url),
+                             extract_url_features(url), url)
+
+    def test_homepage_slash_normalisation(self):
+        # Host-only URLs gain the implied homepage path, so the typed
+        # form cannot change the verdict.
+        self.assertEqual(extract_url_features("https://www.google.com"),
+                         extract_url_features("https://www.google.com/"))
+        self.assertEqual(
+            extract_url_features("example.com?x=1")["num_slashes"], 1)
 
     def test_http_and_bare_form_are_identical(self):
         self.assertEqual(
@@ -57,7 +68,7 @@ class CanonicalisationTests(unittest.TestCase):
     def test_feature_vector_shape_and_types(self):
         vector = feature_vector("https://secure-paypal-login.example.com/verify-account")
         self.assertEqual(len(vector), len(FEATURE_NAMES))
-        self.assertTrue(all(isinstance(value, int) for value in vector))
+        self.assertTrue(all(isinstance(value, float) for value in vector))
 
     def test_empty_input_features_are_zero(self):
         self.assertTrue(all(value == 0 for value in feature_vector("")))

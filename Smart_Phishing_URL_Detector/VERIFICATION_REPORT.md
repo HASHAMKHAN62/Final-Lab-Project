@@ -18,7 +18,7 @@
 
 ## B. Feature Extraction Verification
 - Independent test cases were executed by `train_models.py`. All 9 cases passed the structural checks; malformed input and empty input were handled safely.
-- Feature order: url_length, hostname_length, num_dots, num_hyphens, num_slashes, num_digits, num_special_chars, has_at_symbol, has_ip_address, is_https, suspicious_word_count
+- Feature order: url_length, hostname_length, num_dots, num_hyphens, num_slashes, num_digits, num_special_chars, has_at_symbol, has_ip_address, suspicious_word_count, subdomain_count, digit_ratio, hostname_entropy, tld_length, hostname_vowel_ratio, max_label_length, hostname_has_digit, hostname_has_hyphen, hostname_label_count
 
 ## C. Training Verification
 - Training samples: 512895
@@ -30,53 +30,59 @@
 
 ## D. Model Evaluation
 ### Logistic Regression
-- Test accuracy: 0.752730
-- Macro precision: 0.705656
-- Macro recall: 0.572765
-- Macro F1: 0.583241
-- Weighted precision: 0.720462
-- Weighted recall: 0.752730
-- Weighted F1: 0.697918
-- Phishing recall: 0.049795
+- Test accuracy: 0.767001
+- Macro precision: 0.756115
+- Macro recall: 0.560314
+- Macro F1: 0.608271
+- Weighted precision: 0.744295
+- Weighted recall: 0.767001
+- Weighted F1: 0.727865
+- Phishing recall: 0.133337
 - Actual phishing URLs: 18817
-- Correctly identified phishing URLs: 937
-- Missed phishing URLs: 17880
-- Legitimate URLs incorrectly classified as phishing: 842
-- Per-class recall: {"benign": 0.9566085778359186, "defacement": 0.5305844087713776, "malware": 0.7540706280397547, "phishing": 0.04979539777860446}
-- Confusion matrix (rows actual, columns predicted): [[81901, 2880, 720, 115], [8947, 10114, 1, 0], [16283, 939, 937, 658], [840, 202, 121, 3566]]
+- Correctly identified phishing URLs: 2509
+- Missed phishing URLs: 16308
+- Legitimate URLs incorrectly classified as phishing: 2055
+- Per-class recall: {"benign": 0.9516795925995141, "defacement": 0.6203966005665722, "malware": 0.5358426728695285, "phishing": 0.13333687622894191}
+- Confusion matrix (rows actual, columns predicted): [[81479, 2325, 1754, 58], [6981, 11826, 253, 2], [15053, 1178, 2509, 77], [1749, 398, 48, 2534]]
 ### Random Forest
-- Test accuracy: 0.939052
-- Macro precision: 0.926380
-- Macro recall: 0.904859
-- Macro F1: 0.914956
-- Weighted precision: 0.937971
-- Weighted recall: 0.939052
-- Weighted F1: 0.938271
-- Phishing recall: 0.779030
+- Test accuracy: 0.911772
+- Macro precision: 0.909324
+- Macro recall: 0.870285
+- Macro F1: 0.888016
+- Weighted precision: 0.908732
+- Weighted recall: 0.911772
+- Weighted F1: 0.909183
+- Phishing recall: 0.661955
 - Actual phishing URLs: 18817
-- Correctly identified phishing URLs: 14659
-- Missed phishing URLs: 4158
-- Legitimate URLs incorrectly classified as phishing: 2956
-- Per-class recall: {"benign": 0.9682652775182209, "defacement": 0.9766026649879341, "malware": 0.8955381687460351, "phishing": 0.7790296008928097}
-- Confusion matrix (rows actual, columns predicted): [[82899, 303, 2388, 26], [133, 18616, 282, 31], [3430, 655, 14659, 73], [89, 119, 286, 4235]]
+- Correctly identified phishing URLs: 12456
+- Missed phishing URLs: 6361
+- Legitimate URLs incorrectly classified as phishing: 3352
+- Per-class recall: {"benign": 0.957799943935713, "defacement": 0.9523135033050047, "malware": 0.909071685345739, "phishing": 0.6619546155072541}
+- Confusion matrix (rows actual, columns predicted): [[82003, 599, 2976, 38], [636, 18153, 265, 8], [5893, 428, 12456, 40], [308, 11, 111, 4299]]
 
 ## E. Cross-Validation
-- Logistic Regression: mean accuracy=0.752000, mean macro precision=0.706959, mean macro recall=0.574107, mean macro F1=0.584265
-- Random Forest: mean accuracy=0.936546, mean macro precision=0.923921, mean macro recall=0.899555, mean macro F1=0.910929
+- Logistic Regression: mean accuracy=0.767364, mean macro precision=0.753291, mean macro recall=0.563959, mean macro F1=0.610824
+- Random Forest: mean accuracy=0.907394, mean macro precision=0.904236, mean macro recall=0.861360, mean macro F1=0.880714
 
 ## F. Overfitting Analysis
-- Logistic Regression: training accuracy=0.752029, testing accuracy=0.752730, accuracy difference=-0.000700, training macro F1=0.584494, testing macro F1=0.583241, macro F1 difference=0.001253
-- Random Forest: training accuracy=0.972098, testing accuracy=0.939052, accuracy difference=0.033046, training macro F1=0.962590, testing macro F1=0.914956, macro F1 difference=0.047634
+- Logistic Regression: training accuracy=0.767284, testing accuracy=0.767001, accuracy difference=0.000282, training macro F1=0.610352, testing macro F1=0.608271, macro F1 difference=0.002081
+- Random Forest: training accuracy=0.974546, testing accuracy=0.911772, accuracy difference=0.062775, training macro F1=0.969319, testing macro F1=0.888016, macro F1 difference=0.081302
 - Possible explanations include class imbalance, duplicate/noisy labels, lexical-feature limitations, and similar URL patterns across categories.
 
 ## G. Prediction Verification
 - Independent predictions were generated after reloading both model files from disk.
 - Illustrative examples have no invented ground-truth labels; their expected categories are only labels used to describe the scenarios.
+- Logistic Regression: 3/6 illustrative predictions matched their scenario label.
+  - MISMATCH: https://www.comsats.edu.pk expected scenario 'benign', predicted 'phishing'.
+  - MISMATCH: https://paypal-secure-login.example.com/verify-account expected scenario 'phishing', predicted 'benign'.
+  - MISMATCH: http://192.168.50.20/free-password-update.exe expected scenario 'malware', predicted 'phishing'.
+- Random Forest: 5/6 illustrative predictions matched their scenario label.
+  - MISMATCH: http://192.168.50.20/free-password-update.exe expected scenario 'malware', predicted 'phishing'.
 
 ## H. Application Testing
 - Streamlit code was created with three native tabs.
-- Programmatic checks cover feature generation, model loading, prediction shapes, empty-input handling, and all four probabilities.
-- Automated visual browser interaction was not available in this environment.
+- Unit tests for feature canonicalisation and input validation live in tests/test_features.py (run: python -m unittest discover -s tests).
+- This report is generated by train_models.py and does not by itself prove the Streamlit UI was exercised in a browser.
 
 ## I. Known Limitations
 - Lexical features cannot detect all deceptive or dynamically generated URLs.
@@ -84,4 +90,4 @@
 - Dataset quality, label noise, duplicate removal, and category pattern overlap may affect generalization.
 
 ## J. Final Verdict
-- **PASS**: Implementation and available verification completed successfully.
+- **PARTIAL**: Training and evaluation completed, but 4 illustrative prediction(s) did not match their scenario label (see section G). Investigate before claiming success.

@@ -309,8 +309,16 @@ FEATURE_LABELS = {
     "num_special_chars": "Special characters",
     "has_at_symbol": "@ symbol present",
     "has_ip_address": "IP address hostname",
-    "is_https": "HTTPS",
     "suspicious_word_count": "Suspicious word count",
+    "subdomain_count": "Subdomain count",
+    "digit_ratio": "Digit ratio",
+    "hostname_entropy": "Hostname entropy",
+    "tld_length": "TLD length",
+    "hostname_vowel_ratio": "Hostname vowel ratio",
+    "max_label_length": "Longest hostname label",
+    "hostname_has_digit": "Digit in hostname",
+    "hostname_has_hyphen": "Hyphen in hostname",
+    "hostname_label_count": "Hostname labels",
 }
 FEATURE_ORDER = list(FEATURE_LABELS)
 
@@ -529,10 +537,15 @@ def feature_rows(features):
     rows = []
     for name in FEATURE_ORDER:
         value = features.get(name)
-        if name in ("has_at_symbol", "has_ip_address", "is_https"):
+        if name in ("has_at_symbol", "has_ip_address",
+                        "hostname_has_digit", "hostname_has_hyphen"):
             display = "Yes" if value else "No"
+        elif value is None:
+            display = "—"
+        elif isinstance(value, float):
+            display = f"{value:.3f}"
         else:
-            display = "—" if value is None else str(value)
+            display = str(value)
         rows.append((FEATURE_LABELS[name], display))
     return rows
 
@@ -586,8 +599,16 @@ FEATURE_LABELS = {
     "num_special_chars": "Special characters",
     "has_at_symbol": "@ symbol present",
     "has_ip_address": "IP address hostname",
-    "is_https": "HTTPS",
     "suspicious_word_count": "Suspicious word count",
+    "subdomain_count": "Subdomain count",
+    "digit_ratio": "Digit ratio",
+    "hostname_entropy": "Hostname entropy",
+    "tld_length": "TLD length",
+    "hostname_vowel_ratio": "Hostname vowel ratio",
+    "max_label_length": "Longest hostname label",
+    "hostname_has_digit": "Digit in hostname",
+    "hostname_has_hyphen": "Hyphen in hostname",
+    "hostname_label_count": "Hostname labels",
 }
 
 
@@ -1670,7 +1691,7 @@ ARCHITECTURE_STEPS = [
     ("check", "URL validation", "Only http/https URLs and bare domains "
      "are accepted; malformed input is rejected (features.py).",
      "Frontend"),
-    ("scanner", "Feature extraction", "11 lexical features are "
+    ("scanner", "Feature extraction", "19 lexical features are "
      "extracted from the canonicalised URL string (features.py).",
      "Local ML"),
     ("analytics", "Logistic Regression", "Baseline model predicts one "
@@ -1708,7 +1729,7 @@ WORKFLOW_STEPS = [
      "sample. The app never visits or downloads the address."),
     ("Step 2: URL Validation", "Malformed input and unsupported "
      "schemes are rejected with an explanation instead of a prediction."),
-    ("Step 3: Feature Extraction", "11 lexical features are counted "
+    ("Step 3: Feature Extraction", "19 lexical features are counted "
      "from the canonicalised URL string."),
     ("Step 4: Machine Learning Classification", "Logistic Regression "
      "and Random Forest each predict Benign, Defacement, Phishing, or "
@@ -1797,7 +1818,7 @@ def about_stats(metrics):
     Always returns a dict; numeric fields are None when metrics are
     missing/malformed so the page can show "not available" instead of
     inventing values. Feature/category counts are structural facts of
-    the project (11 features, 4 categories), not metrics.
+    the project (19 features, 4 categories), not metrics.
     """
     stats = {
         "dataset_size": None,
@@ -1917,7 +1938,7 @@ def dataset_facts(metrics):
         ("Duplicate URLs removed", count(stats["duplicates_removed"])),
         ("Dataset columns", "2 (url, type) -- the original dataset "
          "columns, not the model inputs"),
-        ("Extracted ML features", "11 lexical features derived from "
+        ("Extracted ML features", "19 lexical features derived from "
          "each URL by features.py"),
         ("Classification categories",
          "Benign, Defacement, Phishing, Malware"),
@@ -1961,14 +1982,14 @@ def hero_html(stats):
             f"{html.escape(str(stats.get('best_model') or 'Best model'))} "
             f"{format_percent(stats.get('accuracy'))} accuracy · "
             f"{format_percent(stats.get('phishing_recall'))} phishing recall · "
-            f"{stats.get('feature_count', 11)} lexical features · "
+            f"{stats.get('feature_count', 19)} lexical features · "
             f"{stats.get('category_count', 4)} categories"
         )
     else:
         strip = (
             "Evaluation metrics are not available yet — run "
             "python train_models.py to generate models/metrics.json. "
-            f"{stats.get('feature_count', 11)} lexical features · "
+            f"{stats.get('feature_count', 19)} lexical features · "
             f"{stats.get('category_count', 4)} categories"
         )
     return (
@@ -2537,7 +2558,7 @@ def render_sidebar(active_page, models_ready, vt_configured, model_summary=""):
                 label,
                 key=f"nav_{page_key}",
                 type="primary" if page_key == active_page else "secondary",
-                use_container_width=True,
+                width="stretch",
                 on_click=_set_page,
                 args=(page_key,),
             )
