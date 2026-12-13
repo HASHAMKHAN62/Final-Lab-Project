@@ -1,4 +1,4 @@
-# Final-Lab-Project — Smart Phishing URL Detector
+# PHISHGUARD AI — Smart Phishing URL Detection & Threat Intelligence
 
 COMSATS University Islamabad, Abbottabad Campus — AI Lab final project.
 
@@ -9,6 +9,31 @@ Regression baseline) trained on the `malicious_phish.csv` dataset
 (651,191 URLs; 641,119 after cleaning). Optionally, a VirusTotal lookup
 adds an external threat-intelligence second opinion (see below); the app
 works fully offline without it.
+
+## Interface (PHISHGUARD AI)
+
+The Streamlit app uses a dark cybersecurity dashboard shell with sidebar
+navigation:
+
+- **Dashboard** — session scan counts, VirusTotal status, dataset
+  classification distribution, and model performance from `metrics.json`.
+- **URL Threat Scanner** — prominent scan panel with validation, sample
+  URLs, and a VirusTotal toggle; results show per-model ML cards with
+  class-probability bars and an agreement indicator, a VirusTotal vendor
+  summary with proportion bar, a HYBRID THREAT ASSESSMENT banner, and
+  expandable extracted-features / detailed-model / VirusTotal sections.
+  Clear resets the input and results; a previous result is never shown
+  for a different or failed scan.
+- **Model Analytics** — evaluation metrics, per-class recall, confusion
+  matrices, and feature importance.
+- **Scan History** — scans from the current browser session only
+  (not persisted to disk).
+- **About Project** — methodology, dataset, architecture, and limitations.
+
+Presentation code lives in `Smart_Phishing_URL_Detector/ui.py` and the
+dark theme tokens in `Smart_Phishing_URL_Detector/.streamlit/config.toml`;
+detection logic (`features.py`, `threat_intel.py`, `hybrid_detector.py`)
+is unchanged by the UI.
 
 ## Quick start
 

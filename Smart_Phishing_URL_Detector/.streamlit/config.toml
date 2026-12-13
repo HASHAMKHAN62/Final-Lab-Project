@@ -2,3 +2,13 @@
 headless = true
 port = 8501
 address = "127.0.0.1"
+
+# PHISHGUARD AI dark theme (Phase 1). Component-level styling lives in
+# ui.py; these tokens keep Streamlit's own widgets on-palette.
+[theme]
+base = "dark"
+primaryColor = "#FF321F"
+backgroundColor = "#080808"
+secondaryBackgroundColor = "#111111"
+textColor = "#F5F5F5"
+font = "sans serif"
