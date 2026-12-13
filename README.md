@@ -6,7 +6,9 @@ A Streamlit app that classifies a URL into one of four categories —
 **benign**, **defacement**, **phishing**, or **malware** — using 11 lexical
 URL features and two scikit-learn models (Random Forest and a Logistic
 Regression baseline) trained on the `malicious_phish.csv` dataset
-(651,191 URLs; 641,119 after cleaning).
+(651,191 URLs; 641,119 after cleaning). Optionally, a VirusTotal lookup
+adds an external threat-intelligence second opinion (see below); the app
+works fully offline without it.
 
 ## Quick start
 
@@ -48,6 +50,50 @@ stratified 80/20 split with 3-fold cross-validation, and writes
 `VERIFICATION_REPORT.md`. Retraining is also recommended after any change
 to `features.py`, so the saved models and metrics match the feature code.
 
+## VirusTotal integration (optional)
+
+The scanner can check each URL against VirusTotal as an external second
+opinion. This is a *lookup of an existing report only*
+(`GET /api/v3/urls/{url_id}`): the URL is never submitted for scanning and
+never visited by the app. Results are cached in memory for one hour to
+respect free-tier rate limits, and the check can be turned off in the UI.
+
+### Configuring your API key
+
+1. Create a free VirusTotal account and copy your API key from your
+   account's API key page.
+2. Create `Smart_Phishing_URL_Detector/.streamlit/secrets.toml` locally
+   (copy `secrets.toml.example` in the same folder) containing:
+
+   ```toml
+   [VIRUSTOTAL]
+   API_KEY = "YOUR_API_KEY"
+   ```
+
+   Alternatively, set the `VIRUSTOTAL_API_KEY` environment variable.
+
+`secrets.toml` is listed in `.gitignore`. **Never commit it, never hardcode
+the key in source code, and never paste a real key into chat or issues.**
+If a key is ever exposed, revoke/regenerate it in VirusTotal and update
+your local secrets file. Without a key, the app still runs: the
+VirusTotal section shows setup instructions and the ML results are
+unaffected.
+
+### How the hybrid detection works
+
+- **Logistic Regression / Random Forest** classify the URL locally into
+  exactly four categories: benign, defacement, phishing, malware.
+- **VirusTotal** reports how many security vendors flag the URL as
+  malicious, suspicious, harmless, or undetected. It does not use the
+  four ML categories, so its result is shown separately, never forced
+  into an ML label.
+- **Hybrid Analysis** (`hybrid_detector.py`) explains how the two signals
+  relate: a VirusTotal threat against a benign ML prediction is flagged
+  as a conflict and the external detection wins; a clean VirusTotal
+  report does not override an ML warning; "no VirusTotal record" means
+  *unknown*, not safe; and an API failure or rate limit never counts as
+  benign. No combined confidence score is invented.
+
 ## How it works
 
 - `Smart_Phishing_URL_Detector/features.py` — the 11 lexical features
@@ -68,6 +114,13 @@ to `features.py`, so the saved models and metrics match the feature code.
   and Methodology & Limitations. If a model file is missing, the app offers
   the models that exist and explains how to train the rest instead of
   refusing to start.
+- `Smart_Phishing_URL_Detector/threat_intel.py` — VirusTotal API v3 lookup
+  (existing reports only), response parsing, error/rate-limit handling, and
+  a one-hour in-memory cache. It has no Streamlit dependency and never logs
+  or returns the API key.
+- `Smart_Phishing_URL_Detector/hybrid_detector.py` — pure logic combining
+  the ML predictions with the VirusTotal result into a headline,
+  explanation, and conflict flag.
 
 ## Results (held-out test set, from `models/metrics.json`)
 
@@ -85,13 +138,18 @@ python -m unittest discover -s tests
 
 The tests cover feature canonicalisation (including the regression case
 where a benign `https://` URL must produce the same features as its bare
-form), input validation, and the verification-report match counting. They
-use only the standard library.
+form), input validation, the verification-report match counting, the
+VirusTotal lookup layer (URL-id encoding, stats parsing, 404/401/403/429/
+5xx/timeout handling, missing key, caching — all with faked HTTP, no live
+calls and no real key), and the hybrid combination rules. They use only
+the standard library plus `requests` exception types.
 
 ## Limitations
 
-- Lexical features only: no page content, domain reputation, WHOIS/DNS, or
-  TLS checks, so shortened or dynamically generated URLs may evade detection.
+- The ML models use lexical features only: no page content, WHOIS/DNS, or
+  TLS checks, so shortened or dynamically generated URLs may evade them.
+  VirusTotal adds vendor reputation, but only for URLs vendors have already
+  analysed; a missing report means unknown, not safe.
 - Predictions are probabilistic and educational — never use them as the sole
   protection against fraud, malware, or credential theft. Verify suspicious
   links through trusted sources.
