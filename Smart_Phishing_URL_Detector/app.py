@@ -6,8 +6,10 @@ cards, VirusTotal intelligence, hybrid assessment, expandable details).
 Phase 3: the Model Analytics page (headline KPIs, model comparison,
 per-class performance, dark confusion matrices, feature importance,
 cross-validation, dataset split, and data-derived insights -- all from
-the real models/metrics.json). History and about pages keep their
-existing content under the shell; their redesigns are later phases.
+the real models/metrics.json). Phase 4: the Scan History page (session-
+only records with search, category/VirusTotal filters, sorting, stored
+report detail, clear, and CSV export). The about page keeps its existing
+content under the shell; its redesign is a later phase.
 
 - Local ML: Random Forest (primary) + Logistic Regression (baseline),
   four categories -- benign, defacement, phishing, malware.
@@ -23,6 +25,7 @@ import html
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import joblib
 import matplotlib.pyplot as plt
@@ -135,13 +138,15 @@ def predict_with_model(model, vector):
     return CATEGORY_NAMES[prediction], probs
 
 
-def record_scan(url, category, vt_status_label):
-    st.session_state.setdefault("scan_history", []).append({
-        "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-        "url": url,
-        "category": category,
-        "virustotal": vt_status_label,
-    })
+def record_scan(result):
+    """Append the completed scan to session-only history (Phase 4).
+
+    Stores the full report payload already computed by the scanner so the
+    history detail view never re-runs models or VirusTotal. Nothing is
+    written to disk and no secret is included.
+    """
+    st.session_state.setdefault("scan_history", []).append(
+        ui.history_record_from_result(result))
 
 
 def go_to(page_key):
@@ -362,11 +367,7 @@ def run_scan(url, models, primary_short, vt_enabled):
         "hybrid_status": ui.hybrid_status(ml_predictions, vt_status),
         "agreement": ui.model_agreement(ml_predictions),
     }
-    record_scan(
-        url,
-        primary_category,
-        VT_STATUS_LABELS.get(vt_status, "Skipped (external check off)"),
-    )
+    record_scan(result)
     return result
 
 
@@ -1016,25 +1017,213 @@ def render_analytics(metrics):
 
 
 
-def render_history():
+# ---------------------------------------------------------------------------
+# Scan History (Phase 4): session-only records, search/filter/sort,
+# stored-report detail, clear, and CSV export. Nothing is persisted.
+# ---------------------------------------------------------------------------
+
+HISTORY_CATEGORY_OPTIONS = ["All"] + [ui.CATEGORY_LABELS[name]
+                                      for name in ui.CATEGORY_ORDER]
+HISTORY_VT_OPTIONS = ["All"] + [label for label, _color
+                                in ui.VT_HISTORY_STATUSES.values()]
+
+
+def clear_history():
+    """Clear-history callback; dashboard counts derive from the same list."""
+    st.session_state["scan_history"] = []
+    st.session_state["history_detail_index"] = 0
+
+
+def clear_history_filters():
+    st.session_state["history_search"] = ""
+    st.session_state["history_category"] = "All"
+    st.session_state["history_vt_status"] = "All"
+    st.session_state["history_sort"] = ui.HISTORY_SORT_OPTIONS[0]
+    st.session_state["history_detail_index"] = 0
+
+
+def rescan_url(url):
+    """Send a history URL back to the scanner, prefilled, result cleared."""
+    st.session_state["scanner_url"] = url
+    st.session_state["last_scan"] = None
+    st.session_state["scan_error"] = None
+    st.session_state["page"] = "scanner"
+
+
+def render_history_detail(entry, metrics):
+    """Stored report for one scan; never re-runs models or VirusTotal."""
+    detail = ui.history_detail(entry)
+    record = detail["record"]
+    st.markdown(ui.section_header_html(
+        "Scan report",
+        f"{record['url']} · "
+        f"{ui.format_history_timestamp(record['timestamp'])}"),
+        unsafe_allow_html=True)
+    st.button("Re-scan this URL", on_click=rescan_url,
+              args=(record["url"],))
+    if detail["missing"]:
+        st.caption(
+            "Not recorded for this scan: "
+            + ", ".join(detail["missing"])
+            + ". Older session records stored only the summary; re-scan "
+              "the URL to generate a full report.")
+    if not detail["ml_predictions"]:
+        st.markdown(
+            '<div class="pg-history-list">'
+            + ui.history_row_html(record) + "</div>",
+            unsafe_allow_html=True)
+        return
+
+    vt = detail["vt"]
+    vt_result = SimpleNamespace(**vt) if vt else SimpleNamespace(
+        status=record["vt_status"],
+        message="VirusTotal counts were not recorded for this scan.",
+        malicious=0, suspicious=0, harmless=0, undetected=0,
+        total_vendors=0, last_analysis_date=None, reputation=None,
+        times_submitted=None, http_status=None, from_cache=False)
+    hybrid = (SimpleNamespace(**detail["hybrid"])
+              if detail["hybrid"] else None)
+    hybrid_status = (
+        {"label": detail["hybrid_status"], "level": detail["hybrid_level"]}
+        if detail["hybrid_status"]
+        else ui.hybrid_status(detail["ml_predictions"], record["vt_status"]))
+    result = {
+        "url": record["url"],
+        "timestamp": record["timestamp"],
+        "features": detail["features"],
+        "ml_predictions": detail["ml_predictions"],
+        "primary_model": record["primary_model"]
+                         or next(iter(detail["ml_predictions"]), ""),
+        "primary_category": record["category"],
+        "vt_enabled": record["vt_status"] != "skipped",
+        "vt_result": vt_result,
+        "hybrid": hybrid,
+        "hybrid_status": hybrid_status,
+        "agreement": detail["agreement"]
+                     or ui.model_agreement(detail["ml_predictions"]),
+    }
+    render_scan_result(result, metrics)
+
+
+def render_history(metrics):
     history = st.session_state.get("scan_history", [])
-    st.caption("History is stored only in this browser session and is cleared "
-               "when the session ends. Submitted URLs are not persisted to disk.")
+    st.markdown(
+        '<div class="pg-privacy">History is stored only in this browser '
+        "session and clears when the session ends. Submitted URLs are "
+        "never saved to disk or a database; exporting a CSV is the only "
+        "way history leaves the session, and only when you click it.</div>",
+        unsafe_allow_html=True)
+
     if not history:
         st.markdown(ui.empty_state_html(
             "No scans in this session yet",
-            "URLs you scan will be listed here with their predicted category "
-            "and VirusTotal status."), unsafe_allow_html=True)
+            "URLs you scan will be listed here with their predicted "
+            "category, VirusTotal result, and full stored report."),
+            unsafe_allow_html=True)
         st.write("")
-        st.button("Open URL Scanner", type="primary", on_click=go_to, args=("scanner",))
+        st.button("Open URL Scanner", type="primary",
+                  on_click=go_to, args=("scanner",))
         return
-    st.dataframe(pd.DataFrame([
-        {"Time": e["timestamp"], "URL": e["url"],
-         "Predicted category": e["category"], "VirusTotal": e["virustotal"]}
-        for e in reversed(history)
-    ]), use_container_width=True, hide_index=True)
-    st.button("Clear session history",
-              on_click=lambda: st.session_state.__setitem__("scan_history", []))
+
+    summary = ui.history_summary(history)
+    ui.render_stat_cards([
+        ui.stat_card_html("link", "Total Scans", ui.format_count(summary["total"]),
+                          "This browser session", accent=ui.COLORS["accent"]),
+        ui.stat_card_html("check", "Benign", ui.format_count(summary["benign"]),
+                          "Primary model: benign", accent=ui.COLORS["success"]),
+        ui.stat_card_html("alert", "Phishing", ui.format_count(summary["phishing"]),
+                          "Primary model: phishing", accent=ui.COLORS["danger"]),
+    ])
+    st.write("")
+    ui.render_stat_cards([
+        ui.stat_card_html("bug", "Malware", ui.format_count(summary["malware"]),
+                          "Primary model: malware",
+                          accent=ui.COLORS["accent_secondary"]),
+        ui.stat_card_html("deface", "Defacement",
+                          ui.format_count(summary["defacement"]),
+                          "Primary model: defacement", accent=ui.COLORS["warning"]),
+        ui.stat_card_html("radar", "VirusTotal Threats",
+                          ui.format_count(summary["vt_threats"]),
+                          f"Of {ui.format_count(summary['vt_checked'])} scans "
+                          "with a VirusTotal lookup result",
+                          accent=ui.COLORS["danger"]),
+    ])
+
+    st.session_state.setdefault("history_search", "")
+    st.session_state.setdefault("history_category", "All")
+    st.session_state.setdefault("history_vt_status", "All")
+    st.session_state.setdefault("history_sort", ui.HISTORY_SORT_OPTIONS[0])
+    st.session_state.setdefault("history_detail_index", 0)
+
+    st.markdown(ui.section_header_html(
+        "Session scans", "Search and filter this session's scan records."),
+        unsafe_allow_html=True)
+    search_col, category_col, vt_col, sort_col = st.columns([2.2, 1, 1.2, 1])
+    with search_col:
+        search = st.text_input(
+            "Search by URL", key="history_search",
+            placeholder="Search URLs in this session…")
+    with category_col:
+        category = st.selectbox("Category", HISTORY_CATEGORY_OPTIONS,
+                                key="history_category")
+    with vt_col:
+        vt_filter = st.selectbox("VirusTotal result", HISTORY_VT_OPTIONS,
+                                 key="history_vt_status")
+    with sort_col:
+        sort = st.selectbox("Sort", list(ui.HISTORY_SORT_OPTIONS),
+                            key="history_sort")
+
+    filtered = ui.filter_history(history, search=search, category=category,
+                                 vt_status=vt_filter, sort=sort)
+    filters_active = bool(search.strip()) or category != "All" \
+        or vt_filter != "All" or sort != ui.HISTORY_SORT_OPTIONS[0]
+    st.markdown(
+        f'<div class="pg-history-count">Showing {len(filtered)} of '
+        f'{len(history)} scans this session.</div>',
+        unsafe_allow_html=True)
+
+    action_a, action_b, action_c = st.columns([1, 1, 2])
+    with action_a:
+        st.download_button(
+            "Export CSV", data=ui.history_csv(filtered),
+            file_name="phishguard-scan-history.csv", mime="text/csv",
+            disabled=not filtered, use_container_width=True,
+            help="Downloads the currently filtered history. "
+                 "The file is generated in your browser session only.")
+    with action_b:
+        st.button("Clear history", on_click=clear_history,
+                  use_container_width=True)
+    with action_c:
+        if filters_active:
+            st.button("Clear filters", on_click=clear_history_filters)
+
+    if not filtered:
+        st.markdown(ui.empty_state_html(
+            "No scans match the current search and filters",
+            "Try a different search term, or clear the filters to see "
+            "every scan from this session."),
+            unsafe_allow_html=True)
+        return
+
+    st.markdown(
+        '<div class="pg-history-list">'
+        + "".join(ui.history_row_html(entry) for entry in filtered)
+        + "</div>",
+        unsafe_allow_html=True)
+
+    if st.session_state["history_detail_index"] >= len(filtered):
+        st.session_state["history_detail_index"] = 0
+    selected = st.selectbox(
+        "View detailed report",
+        options=list(range(len(filtered))),
+        key="history_detail_index",
+        format_func=lambda index: (
+            f"{ui.format_history_timestamp(filtered[index]['timestamp'])} — "
+            f"{ui.truncate_url(filtered[index]['url'], 72)} "
+            f"({filtered[index]['category_label']})"),
+    )
+    render_history_detail(filtered[selected], metrics)
+
 
 
 def render_about():
@@ -1123,7 +1312,7 @@ if active_page == "scanner":
 elif active_page == "analytics":
     render_analytics(metrics)
 elif active_page == "history":
-    render_history()
+    render_history(metrics)
 elif active_page == "about":
     render_about()
 else:

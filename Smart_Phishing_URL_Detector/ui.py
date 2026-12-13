@@ -7,7 +7,10 @@ hybrid assessment banner, feature grid) and their pure helpers. Phase 3
 adds the Model Analytics data-preparation helpers and tables (headline
 KPIs, model comparison, per-class performance, confusion matrices,
 feature importance, cross-validation, dataset split, insights), all
-derived from the real ``metrics.json`` passed in by the caller.
+derived from the real ``metrics.json`` passed in by the caller. Phase 4
+adds the Scan History helpers (session-record normalisation, search /
+filter / sort, summary counts, CSV export, detail extraction) operating
+only on the in-session records passed in by the caller.
 
 This module is presentation-only. It contains no detection logic and never
 touches models, metrics files, or API keys -- callers pass in plain values
@@ -18,7 +21,10 @@ Streamlit installed so they can be unit-tested anywhere; the ``render_*``
 functions use Streamlit and are only called from ``app.py``.
 """
 
+import csv
 import html
+import io
+from datetime import datetime
 
 try:  # Streamlit is only needed when actually rendering the app.
     import streamlit as st
@@ -73,7 +79,9 @@ PAGE_TITLES = {
     "scanner": ("URL Threat Scanner",
                 "Analyze suspicious URLs using machine learning and VirusTotal threat intelligence."),
     "analytics": ("Model Analytics", "Held-out evaluation of both local models"),
-    "history": ("Scan History", "URLs analysed in this session"),
+    "history": ("Scan History",
+                "URLs analysed in this browser session only — history is "
+                "never saved to disk and clears when the session ends"),
     "about": ("About Project", "Methodology, dataset, architecture, and limitations"),
 }
 
@@ -1011,6 +1019,322 @@ def insights_html(insights):
 
 
 # ---------------------------------------------------------------------------
+# Phase 4 Scan History helpers (pure, unit-tested)
+#
+# History lives only in st.session_state (app.py owns it); these helpers
+# normalise, search, filter, sort, summarise, and export the records the
+# caller passes in. Nothing here persists URLs anywhere, and no record
+# ever contains an API key. Records written before Phase 4 only carry
+# timestamp/url/category/virustotal label; normalisation derives what it
+# can and detail extraction reports the rest as not recorded.
+# ---------------------------------------------------------------------------
+
+# VirusTotal status value -> (filter/display label, chip colour).
+VT_HISTORY_STATUSES = {
+    "threat_detected": ("Threat detected", COLORS["danger"]),
+    "suspicious": ("Suspicious", COLORS["warning"]),
+    "no_known_threat": ("No known threat found", COLORS["success"]),
+    "unknown": ("Unknown", COLORS["warning"]),
+    "api_unavailable": ("API unavailable", COLORS["warning"]),
+    "not_configured": ("Not configured", COLORS["text_secondary"]),
+    "invalid_url": ("Invalid URL", COLORS["text_secondary"]),
+    "skipped": ("Skipped", COLORS["text_secondary"]),
+}
+
+# Labels stored by earlier phases -> status value, so old session records
+# still filter and display correctly.
+_VT_LABEL_TO_STATUS = {
+    "threat detected": "threat_detected",
+    "suspicious": "suspicious",
+    "no known threat found": "no_known_threat",
+    "unknown": "unknown",
+    "unknown (no virustotal report)": "unknown",
+    "api unavailable": "api_unavailable",
+    "not configured": "not_configured",
+    "invalid url": "invalid_url",
+    "skipped": "skipped",
+    "skipped (external check off)": "skipped",
+}
+
+HISTORY_SORT_OPTIONS = ("Newest first", "Oldest first")
+
+
+def vt_status_label(status):
+    """Display label for a VirusTotal status value (never a verdict)."""
+    return VT_HISTORY_STATUSES.get(
+        str(status or "").lower(), (str(status or "Unknown"), None))[0]
+
+
+def _record_value(record, name, default=None):
+    if isinstance(record, dict):
+        value = record.get(name, default)
+    else:
+        value = getattr(record, name, default)
+    return default if value is None else value
+
+
+def history_record_from_result(result):
+    """Build a session-history record from a completed scanner result.
+
+    Stores the full report payload already computed by the scanner (both
+    model predictions + probabilities, VirusTotal fields, hybrid
+    assessment, extracted features) so the history detail view never
+    re-runs models or the API. Session-only; contains no secrets.
+    """
+    result = result or {}
+    vt = result.get("vt_result")
+    hybrid = result.get("hybrid")
+    hybrid_status = result.get("hybrid_status") or {}
+    vt_status = (_record_value(vt, "status")
+                 if vt is not None else "skipped")
+    return {
+        "timestamp": result.get("timestamp") or "",
+        "url": result.get("url") or "",
+        "category": result.get("primary_category") or "",
+        "primary_model": result.get("primary_model") or "",
+        # Display label kept for dashboard back-compatibility.
+        "virustotal": vt_status_label(vt_status),
+        "vt_status": vt_status,
+        "vt": {
+            "status": vt_status,
+            "message": _record_value(vt, "message", ""),
+            "malicious": _record_value(vt, "malicious", 0),
+            "suspicious": _record_value(vt, "suspicious", 0),
+            "harmless": _record_value(vt, "harmless", 0),
+            "undetected": _record_value(vt, "undetected", 0),
+            "total_vendors": _record_value(vt, "total_vendors", 0),
+            "last_analysis_date": _record_value(vt, "last_analysis_date"),
+            "reputation": _record_value(vt, "reputation"),
+            "times_submitted": _record_value(vt, "times_submitted"),
+            "http_status": _record_value(vt, "http_status"),
+            "from_cache": bool(_record_value(vt, "from_cache", False)),
+        } if vt is not None else None,
+        "vt_enabled": bool(result.get("vt_enabled", vt is not None)),
+        "hybrid_status": hybrid_status.get("label") or "",
+        "hybrid_level": hybrid_status.get("level") or "",
+        "hybrid": {
+            "headline": _record_value(hybrid, "headline", ""),
+            "explanation": _record_value(hybrid, "explanation", ""),
+            "conflict": bool(_record_value(hybrid, "conflict", False)),
+        } if hybrid is not None else None,
+        "ml_predictions": result.get("ml_predictions") or {},
+        "agreement": result.get("agreement") or {},
+        "features": result.get("features") or {},
+    }
+
+
+def normalize_history_entry(entry):
+    """Return a display-ready copy of one history record.
+
+    Derives the VirusTotal status from the stored label for pre-Phase-4
+    records and fills safe defaults; never invents detail that was not
+    recorded.
+    """
+    entry = dict(entry or {})
+    vt = entry.get("vt") if isinstance(entry.get("vt"), dict) else None
+    status = str(entry.get("vt_status")
+                 or (vt or {}).get("status") or "").lower()
+    if status not in VT_HISTORY_STATUSES:
+        status = _VT_LABEL_TO_STATUS.get(
+            str(entry.get("virustotal") or "").strip().lower(), "unknown")
+    category = str(entry.get("category") or "").lower()
+    return {
+        **entry,
+        "timestamp": str(entry.get("timestamp") or ""),
+        "url": str(entry.get("url") or ""),
+        "category": category,
+        "category_label": CATEGORY_LABELS.get(category, category or "Unknown"),
+        "primary_model": str(entry.get("primary_model") or ""),
+        "vt_status": status,
+        "virustotal": vt_status_label(status),
+        "vt": vt,
+        "hybrid_status": str(entry.get("hybrid_status") or ""),
+        "has_detail": bool(entry.get("ml_predictions") or vt
+                           or entry.get("features")),
+    }
+
+
+def filter_history(history, search="", category="All", vt_status="All",
+                   sort="Newest first"):
+    """Search + category/VirusTotal filters + sort, combined.
+
+    Records are appended chronologically by the scanner, so newest-first
+    is reverse order and oldest-first is stored order; no timestamp
+    parsing is needed and equal timestamps keep scan order.
+    """
+    needle = str(search or "").strip().lower()
+    category = str(category or "All").lower()
+    vt_status = str(vt_status or "All")
+    vt_value = _VT_LABEL_TO_STATUS.get(vt_status.strip().lower(),
+                                       vt_status.strip().lower())
+    matches = []
+    for entry in history or []:
+        record = normalize_history_entry(entry)
+        if needle and needle not in record["url"].lower():
+            continue
+        if category not in ("all", "") and record["category"] != category:
+            continue
+        if vt_value not in ("all", "") and record["vt_status"] != vt_value:
+            continue
+        matches.append(record)
+    if str(sort or "").lower().startswith("oldest"):
+        return matches
+    return list(reversed(matches))
+
+
+def history_summary(history):
+    """Session totals: per-category counts plus VirusTotal threat count."""
+    records = [normalize_history_entry(entry) for entry in history or []]
+    counts = aggregate_history(records)
+    counts["vt_threats"] = sum(
+        1 for record in records if record["vt_status"] == "threat_detected")
+    counts["vt_checked"] = sum(
+        1 for record in records
+        if record["vt_status"] in ("threat_detected", "suspicious",
+                                   "no_known_threat", "unknown"))
+    return counts
+
+
+def truncate_url(url, max_length=64):
+    """Truncate a URL for list display, keeping the tail visible."""
+    text = str(url or "")
+    if max_length < 8 or len(text) <= max_length:
+        return text
+    keep = max_length - 1  # room for the ellipsis
+    head = keep * 2 // 3
+    tail = keep - head
+    return f"{text[:head]}…{text[-tail:]}"
+
+
+def format_history_timestamp(value):
+    """'2026-12-13 20:15 UTC' -> '13 Dec 2026, 20:15 UTC'; else as-is."""
+    text = str(value or "").strip()
+    if not text:
+        return "—"
+    for fmt in ("%Y-%m-%d %H:%M UTC", "%Y-%m-%d %H:%M:%S UTC",
+                "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            parsed = datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+        return parsed.strftime("%d %b %Y, %H:%M UTC")
+    return text
+
+
+def _csv_safe(value):
+    """Neutralise spreadsheet formula injection in exported cells."""
+    text = "" if value is None else str(value)
+    if text[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + text
+    return text
+
+
+HISTORY_CSV_COLUMNS = [
+    "timestamp", "url", "predicted_category", "primary_model",
+    "virustotal_status", "vt_malicious", "vt_suspicious", "vt_harmless",
+    "vt_undetected", "vt_total_vendors", "hybrid_status",
+]
+
+
+def history_csv(history):
+    """CSV text for the given (already filtered) records. No secrets."""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(HISTORY_CSV_COLUMNS)
+    for entry in history or []:
+        record = normalize_history_entry(entry)
+        vt = record["vt"] or {}
+        writer.writerow([_csv_safe(value) for value in (
+            record["timestamp"],
+            record["url"],
+            record["category_label"],
+            record["primary_model"],
+            record["virustotal"],
+            vt.get("malicious", ""),
+            vt.get("suspicious", ""),
+            vt.get("harmless", ""),
+            vt.get("undetected", ""),
+            vt.get("total_vendors", ""),
+            record["hybrid_status"],
+        )])
+    return buffer.getvalue()
+
+
+def history_detail(entry):
+    """Stored report payload for one record, with honesty flags.
+
+    ``missing`` lists report sections that were not recorded (older
+    session records), so the UI can say so instead of fabricating them.
+    """
+    record = normalize_history_entry(entry)
+    missing = []
+    if not record.get("ml_predictions"):
+        missing.append("Machine learning predictions")
+    if record["vt"] is None and record["vt_status"] != "skipped":
+        missing.append("VirusTotal counts")
+    if not record.get("hybrid") and not record["hybrid_status"]:
+        missing.append("Hybrid assessment")
+    if not record.get("features"):
+        missing.append("Extracted URL features")
+    return {
+        "record": record,
+        "ml_predictions": record.get("ml_predictions") or {},
+        "vt": record["vt"],
+        "hybrid": record.get("hybrid"),
+        "hybrid_status": record["hybrid_status"],
+        "hybrid_level": str(record.get("hybrid_level") or ""),
+        "features": record.get("features") or {},
+        "agreement": record.get("agreement") or {},
+        "missing": missing,
+    }
+
+
+def vt_status_chip_html(status):
+    label, color = VT_HISTORY_STATUSES.get(
+        str(status or "").lower(),
+        (str(status or "Unknown"), COLORS["text_secondary"]))
+    return (
+        '<span class="pg-chip" '
+        f'style="border-color:{color};color:{color}">{html.escape(label)}</span>'
+    )
+
+
+def hybrid_chip_html(status_label, level=""):
+    if not status_label:
+        return ('<span class="pg-chip" '
+                f'style="border-color:{COLORS["border"]};'
+                f'color:{COLORS["text_secondary"]}">Not recorded</span>')
+    color = _LEVEL_COLORS.get(str(level or "").lower(), COLORS["text_secondary"])
+    return (
+        '<span class="pg-chip" '
+        f'style="border-color:{color};color:{color}">'
+        f"{html.escape(str(status_label))}</span>"
+    )
+
+
+def history_row_html(entry):
+    """One history list row; URL truncated, full value in the title."""
+    record = normalize_history_entry(entry)
+    model = record["primary_model"] or "Primary model not recorded"
+    return (
+        '<div class="pg-history-row">'
+        '<div class="pg-history-main">'
+        f'<div class="pg-history-url" title="{html.escape(record["url"], quote=True)}">'
+        f'{html.escape(truncate_url(record["url"]))}</div>'
+        f'<div class="pg-history-meta">'
+        f'{html.escape(format_history_timestamp(record["timestamp"]))}'
+        f' · {html.escape(model)}</div></div>'
+        '<div class="pg-history-chips">'
+        + category_badge_html(record["category"])
+        + vt_status_chip_html(record["vt_status"])
+        + hybrid_chip_html(record["hybrid_status"],
+                           record.get("hybrid_level", ""))
+        + "</div></div>"
+    )
+
+
+
+# ---------------------------------------------------------------------------
 # Global CSS
 # ---------------------------------------------------------------------------
 
@@ -1209,6 +1533,26 @@ def global_css():
   .pg-insights li:last-child {{ margin-bottom: 0; }}
   .pg-chart-panel {{ background: {c["panel"]}; border: 1px solid {c["border"]};
     border-radius: 14px; padding: 14px 16px 6px; margin-bottom: 14px; }}
+  /* Phase 4: Scan History */
+  .pg-chip {{ display: inline-block; border: 1px solid {c["border"]};
+    border-radius: 999px; padding: 2px 10px; font-size: .76rem;
+    font-weight: 750; white-space: nowrap; }}
+  .pg-history-list {{ background: {c["panel"]}; border: 1px solid {c["border"]};
+    border-radius: 14px; padding: 6px 18px; margin-bottom: 14px; }}
+  .pg-history-row {{ display: flex; justify-content: space-between;
+    align-items: center; gap: 16px; flex-wrap: wrap;
+    padding: 12px 2px; border-bottom: 1px solid {c["border"]}; }}
+  .pg-history-row:last-child {{ border-bottom: none; }}
+  .pg-history-main {{ min-width: 240px; flex: 1; }}
+  .pg-history-url {{ color: {c["text"]}; font-weight: 650; font-size: .92rem;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+  .pg-history-meta {{ color: {c["text_secondary"]}; font-size: .8rem; margin-top: 3px; }}
+  .pg-history-chips {{ display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }}
+  .pg-history-count {{ color: {c["text_secondary"]}; font-size: .86rem;
+    margin: 4px 0 10px; }}
+  .pg-privacy {{ border: 1px solid {c["border"]}; background: {c["panel"]};
+    border-radius: 12px; padding: 12px 16px; color: {c["text_secondary"]};
+    font-size: .86rem; line-height: 1.6; margin-bottom: 14px; }}
   @media (max-width: 760px) {{
     .pg-topbar-title {{ font-size: 1.2rem; }}
     .pg-stat-value {{ font-size: 1.55rem; }}

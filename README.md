@@ -32,7 +32,13 @@ navigation:
   If `metrics.json` is missing or malformed the page shows an honest
   unavailable state instead of crashing.
 - **Scan History** — scans from the current browser session only
-  (not persisted to disk).
+  (never persisted to disk or a database; history clears when the
+  session ends). Includes session summary counts, URL search,
+  category/VirusTotal filters, newest/oldest sorting, a stored-report
+  detail view for each scan (ML predictions, VirusTotal counts, hybrid
+  assessment, extracted features — viewed from the session record, never
+  re-run), clear-history, and user-initiated CSV export of the filtered
+  history.
 - **About Project** — methodology, dataset, architecture, and limitations.
 
 Presentation code lives in `Smart_Phishing_URL_Detector/ui.py` and the
