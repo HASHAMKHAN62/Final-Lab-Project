@@ -732,6 +732,16 @@ def render_scanner(models, metrics, problems):
     st.session_state.setdefault("scanner_url", "")
     st.session_state.setdefault("last_scan", None)
     st.session_state.setdefault("scan_error", None)
+    # Animated Clear/sample buttons report clicks during the rerun, after
+    # the text input widget exists; apply their pending state change here,
+    # before that widget is created, so session state can be set legally
+    # (the same pending-flag pattern as history Clear filters).  This
+    # preserves the old on_click callback behaviour exactly.
+    if st.session_state.pop("scanner_clear_pending", False):
+        clear_scanner()
+    _pending_sample = st.session_state.pop("scanner_sample_pending", None)
+    if _pending_sample is not None:
+        set_scanner_url(_pending_sample)
 
     # --- Scanning panel -------------------------------------------------
     st.markdown(
@@ -744,8 +754,9 @@ def render_scanner(models, metrics, problems):
         "</div></div>",
         unsafe_allow_html=True)
 
-    # The text input owns the "scanner_url" session-state key and the sample
-    # buttons set it through on_click callbacks, so typed input always wins.
+    # The text input owns the "scanner_url" session-state key; the animated
+    # Clear/sample buttons set it via the pending flags applied above, so
+    # typed input always wins.
     url = st.text_input(
         "URL to scan",
         placeholder="https://example.com",
@@ -759,7 +770,9 @@ def render_scanner(models, metrics, problems):
         # True exactly once per click, driving the identical scan workflow.
         scan_clicked = uiverse_button("SCAN URL", key="scanner_scan_url")
     with control_b:
-        st.button("Clear", width="stretch", on_click=clear_scanner)
+        if uiverse_button("CLEAR", key="scanner_clear"):
+            st.session_state["scanner_clear_pending"] = True
+            st.rerun()
     with control_c:
         primary_short = st.selectbox(
             "Primary model",
@@ -773,8 +786,11 @@ def render_scanner(models, metrics, problems):
 
     sample_columns = st.columns(3)
     for column, (label, sample_url) in zip(sample_columns, SAMPLE_URLS.items()):
-        column.button(label, on_click=set_scanner_url, args=(sample_url,),
-                      width="stretch")
+        with column:
+            sample_key = "scanner_sample_" + label.split()[0].lower()
+            if uiverse_button(label.upper(), key=sample_key):
+                st.session_state["scanner_sample_pending"] = sample_url
+                st.rerun()
 
     vt_enabled = st.toggle(
         "Check VirusTotal (external threat intelligence)",
@@ -1352,8 +1368,8 @@ def render_history(metrics):
             help="Downloads only the records matching the current filters. "
                  "Full URLs are included; no API secrets are exported.")
     with action_b:
-        if st.button("Clear history", type="primary", width="stretch",
-                     key="history_clear"):
+        if uiverse_button("CLEAR HISTORY", key="history_clear",
+                          variant="danger"):
             st.session_state["history_confirm_clear"] = True
     with action_c:
         if filters_active and uiverse_button(
@@ -1367,8 +1383,8 @@ def render_history(metrics):
             "This cannot be undone.")
         confirm_col, cancel_col = st.columns(2)
         with confirm_col:
-            if st.button("Yes, delete all history", type="primary",
-                         width="stretch", key="history_clear_yes"):
+            if uiverse_button("YES, DELETE ALL HISTORY",
+                              key="history_clear_yes", variant="danger"):
                 try:
                     removed = scan_history.clear_history()
                     st.session_state["history_notice"] = (
@@ -1380,8 +1396,7 @@ def render_history(metrics):
                 st.session_state["history_detail_id"] = None
                 st.rerun()
         with cancel_col:
-            if st.button("Cancel", width="stretch",
-                         key="history_clear_cancel"):
+            if uiverse_button("CANCEL", key="history_clear_cancel"):
                 st.session_state["history_confirm_clear"] = False
                 st.rerun()
 
@@ -1425,8 +1440,8 @@ def render_history(metrics):
         st.warning(f"Delete scan #{selected_id} permanently?")
         confirm_col, cancel_col = st.columns(2)
         with confirm_col:
-            if st.button("Yes, delete this scan", type="primary",
-                         width="stretch", key="history_delete_yes"):
+            if uiverse_button("YES, DELETE THIS SCAN",
+                              key="history_delete_yes", variant="danger"):
                 try:
                     removed = scan_history.delete_scan(selected_id)
                     st.session_state["history_notice"] = (
@@ -1441,11 +1456,12 @@ def render_history(metrics):
                 st.session_state["history_detail_id"] = None
                 st.rerun()
         with cancel_col:
-            if st.button("Cancel", width="stretch",
-                         key="history_delete_cancel"):
+            if uiverse_button("CANCEL", key="history_delete_cancel"):
                 st.session_state["history_confirm_delete_id"] = None
                 st.rerun()
-    elif st.button(f"Delete scan #{selected_id}", type="primary", key="history_delete"):
+    elif uiverse_button(f"DELETE SCAN #{selected_id}",
+                        key=f"history_delete_{selected_id}",
+                        variant="danger"):
         st.session_state["history_confirm_delete_id"] = selected_id
         st.rerun()
 

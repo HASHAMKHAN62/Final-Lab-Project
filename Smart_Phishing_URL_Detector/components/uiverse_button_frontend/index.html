@@ -42,7 +42,8 @@
       "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif,
       "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
       "Noto Color Emoji";
-    font-size: 100%;
+    font-size: clamp(0.72rem, 4.2vw, 1rem);
+    white-space: nowrap;
     line-height: 1.5;
     margin: 0;
     -webkit-mask-image: -webkit-radial-gradient(#000, #fff);
@@ -112,6 +113,26 @@
     transform: translateY(0);
   }
 
+  /* Variants keep the same animation; only colours change. */
+  .phg-btn-53--primary {
+    background-color: #ff321f;
+    border-color: #ff321f;
+    color: #fff;
+  }
+  .phg-btn-53--primary .phg-btn-53__original {
+    background: #fff;
+    color: #c81e0a;
+  }
+  .phg-btn-53--danger {
+    background-color: #b91c1c;
+    border-color: #ef4444;
+    color: #fff;
+  }
+  .phg-btn-53--danger .phg-btn-53__original {
+    background: #fff;
+    color: #991b1b;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .phg-btn-53 .phg-btn-53__original,
     .phg-btn-53 .phg-btn-53__letter {
@@ -177,6 +198,10 @@
       renderLabel(label);
     }
     button.disabled = Boolean(args.disabled);
+    var variant = ["primary", "danger"].indexOf(args.variant) >= 0
+      ? args.variant : "default";
+    button.className = "phg-btn-53" +
+      (variant === "default" ? "" : " phg-btn-53--" + variant);
     var height = parseInt(args.height, 10);
     if (!isNaN(height) && height >= 44) {
       currentHeight = height;

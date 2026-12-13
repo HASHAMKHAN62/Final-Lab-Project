@@ -2711,7 +2711,14 @@ def _set_page(page_key):
 
 
 def render_sidebar(active_page, models_ready, vt_configured, model_summary=""):
-    """Brand + navigation + status footer. Buttons switch session page."""
+    """Brand + navigation + status footer. Buttons switch session page.
+
+    Navigation uses the animated Uiverse component (imported lazily so
+    the pure helpers in this module stay importable without Streamlit);
+    the active page uses the red-orange "primary" variant so it remains
+    clearly distinguishable from the black/white inactive items.
+    """
+    from components.uiverse_button import uiverse_button
     with st.sidebar:
         st.markdown(
             '<div class="pg-brand">'
@@ -2724,14 +2731,12 @@ def render_sidebar(active_page, models_ready, vt_configured, model_summary=""):
         )
         st.markdown('<div class="pg-nav-label">Navigation</div>', unsafe_allow_html=True)
         for page_key, label, _icon in NAV_ITEMS:
-            st.button(
-                label,
-                key=f"nav_{page_key}",
-                type="primary" if page_key == active_page else "secondary",
-                width="stretch",
-                on_click=_set_page,
-                args=(page_key,),
-            )
+            if uiverse_button(
+                    label.upper(), key=f"nav_{page_key}", height=48,
+                    variant="primary" if page_key == active_page
+                    else "default"):
+                _set_page(page_key)
+                st.rerun()
         models_label = model_summary or ("Models loaded" if models_ready else "No models loaded")
         vt_label = "VirusTotal configured" if vt_configured else "VirusTotal not configured"
         st.markdown(
