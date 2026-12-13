@@ -1,18 +1,28 @@
 """Lexical URL features and input validation.
 
 Canonicalisation (important): features are counted on the URL *without* its
-scheme. The training dataset stores URLs largely without a scheme
-(``example.com/login``), while users of the app type full URLs
-(``https://example.com/login``). Counting the raw string would make the same
-URL produce different features in training and in serving (extra length, two
-extra slashes, a ``:`` special character), which shifted predictions badly
-enough that benign URLs were classified as phishing. Stripping the scheme
-before counting -- and recording it only in ``is_https`` -- makes training
-and serving see identical feature vectors for the same URL.
+scheme, and a host-only URL gains the homepage path ``/`` that browsers
+imply (``example.com`` -> ``example.com/``). The training dataset stores
+URLs largely without a scheme (``example.com/login``), while users type
+full URLs (``https://example.com/login``); counting the raw string would
+make the same URL produce different features in training and serving.
+
+The scheme itself is deliberately *not* a feature. An earlier ``is_https``
+feature was a poison feature: in the training data only 0.46% of benign
+URLs use https versus 20.8% of malware and 7.4% of phishing URLs, so the
+model learned "https = suspicious" and classified google.com, github.com
+and wikipedia.org as phishing at ~98% (verified live 2026-12-13). Removing
+it makes ``https://``, ``http://`` and bare forms of a URL produce identical
+feature vectors. Hostname-quality features (entropy, vowel ratio, label
+structure, ...) were added at the same time so short homepage URLs can be
+distinguished from phishing bare domains by hostname shape rather than by
+path presence alone.
 """
 
 import ipaddress
+import math
 import re
+from collections import Counter
 from urllib.parse import urlsplit
 
 
@@ -26,8 +36,16 @@ FEATURE_NAMES = [
     "num_special_chars",
     "has_at_symbol",
     "has_ip_address",
-    "is_https",
     "suspicious_word_count",
+    "subdomain_count",
+    "digit_ratio",
+    "hostname_entropy",
+    "tld_length",
+    "hostname_vowel_ratio",
+    "max_label_length",
+    "hostname_has_digit",
+    "hostname_has_hyphen",
+    "hostname_label_count",
 ]
 
 SUSPICIOUS_WORDS = (
@@ -54,10 +72,13 @@ _MAX_URL_LENGTH = 2048
 def canonicalise_url(value):
     """Return ``(canonical_url, is_https)`` with any scheme stripped.
 
-    ``https://www.example.org/`` and ``www.example.org/`` canonicalise to the
-    same string; only ``is_https`` differs. ``www.`` is intentionally kept:
-    it appears in the training data, so removing it would create a new
-    train/serve mismatch.
+    ``https://www.example.org``, ``http://www.example.org/`` and
+    ``www.example.org`` all canonicalise to ``www.example.org/``: the scheme
+    is dropped (it is not a model feature; see module docstring) and a
+    host-only URL gains the implied homepage path ``/``. ``is_https`` is
+    still returned for callers that want it, but feature extraction ignores
+    it. ``www.`` is intentionally kept: it appears in the training data, so
+    removing it would create a new train/serve mismatch.
     """
     if value is None:
         return "", 0
@@ -72,6 +93,21 @@ def canonicalise_url(value):
     elif url.startswith("//"):
         # Protocol-relative URL, e.g. //example.com/login
         url = url[2:]
+    # Homepage normalisation: a host-only URL has the implied path "/".
+    # Without this, short benign homepages (google.com) sit in the same
+    # feature region as phishing bare domains, which dominate the
+    # host-only rows of the training data (21,775 phishing vs 284 benign).
+    try:
+        parts = urlsplit("http://" + url)
+        if parts.hostname and not parts.path:
+            cut = len(url)
+            for marker in ("?", "#"):
+                pos = url.find(marker)
+                if pos != -1:
+                    cut = min(cut, pos)
+            url = url[:cut] + "/" + url[cut:]
+    except (TypeError, ValueError, UnicodeError):
+        pass
     return url, is_https
 
 
@@ -163,7 +199,7 @@ def validate_url(value):
 
 
 def extract_url_features(url):
-    canonical, is_https = canonicalise_url(url)
+    canonical, _is_https = canonicalise_url(url)
     lower = canonical.lower()
 
     hostname = ""
@@ -190,6 +226,21 @@ def extract_url_features(url):
     suspicious_word_count = sum(
         1 for word in SUSPICIOUS_WORDS if word in lower
     )
+    num_digits = sum(1 for char in canonical if char.isdigit())
+
+    labels = hostname.split(".") if hostname else []
+    if hostname:
+        counts = Counter(hostname)
+        hostname_entropy = -sum(
+            (count / len(hostname)) * math.log2(count / len(hostname))
+            for count in counts.values()
+        )
+        vowel_ratio = (
+            sum(1 for char in hostname if char in "aeiou") / len(hostname)
+        )
+    else:
+        hostname_entropy = 0.0
+        vowel_ratio = 0.0
 
     values = [
         len(canonical),
@@ -197,18 +248,26 @@ def extract_url_features(url):
         canonical.count("."),
         canonical.count("-"),
         canonical.count("/"),
-        sum(1 for char in canonical if char.isdigit()),
+        num_digits,
         num_special_chars,
         has_at,
         has_ip,
-        is_https,
         suspicious_word_count,
+        max(0, len(labels) - 2),
+        num_digits / len(canonical) if canonical else 0.0,
+        hostname_entropy,
+        len(labels[-1]) if labels else 0,
+        vowel_ratio,
+        max((len(label) for label in labels), default=0),
+        int(any(char.isdigit() for char in hostname)),
+        int("-" in hostname),
+        len(labels),
     ]
-    return {name: int(value) for name, value in zip(FEATURE_NAMES, values)}
+    return {name: value for name, value in zip(FEATURE_NAMES, values)}
 
 
 def feature_vector(url):
     features = extract_url_features(url)
     if any(not isinstance(features[name], (int, float)) for name in FEATURE_NAMES):
         raise TypeError("All extracted URL features must be numerical")
-    return [int(features[name]) for name in FEATURE_NAMES]
+    return [float(features[name]) for name in FEATURE_NAMES]

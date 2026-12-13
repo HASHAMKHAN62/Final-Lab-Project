@@ -1,3 +1,4 @@
+import gc
 import json
 from pathlib import Path
 
@@ -51,13 +52,13 @@ def print_feature_tests():
     for name, url, kind, _ in cases:
         values = extract_url_features(url)
         vector = feature_vector(url)
-        passed = len(vector) == 11
-        passed = passed and all(isinstance(value, int) for value in vector)
+        passed = len(vector) == len(FEATURE_NAMES)
+        passed = passed and all(isinstance(value, float) for value in vector)
 
-        if kind == "https":
-            passed = passed and values["is_https"] == 1
-        elif kind == "http":
-            passed = passed and values["is_https"] == 0
+        if kind in ("https", "http"):
+            # Scheme is not a feature: https/http/bare must be identical.
+            bare = extract_url_features(url.split("://", 1)[1])
+            passed = passed and values == bare
         elif kind == "login":
             passed = passed and values["suspicious_word_count"] >= 2
         elif kind == "ip":
@@ -69,7 +70,7 @@ def print_feature_tests():
         elif kind == "empty":
             passed = passed and all(value == 0 for value in vector)
         elif kind == "malformed":
-            passed = passed and len(vector) == 11
+            passed = passed and len(vector) == len(FEATURE_NAMES)
         elif kind == "multiple":
             passed = passed and values["suspicious_word_count"] >= 4
 
@@ -156,7 +157,7 @@ def load_and_preprocess():
 def extract_matrix(df):
     vectors = np.asarray(
         [feature_vector(url) for url in df["url"].tolist()],
-        dtype=np.float64,
+        dtype=np.float32,
     )
     if not np.isfinite(vectors).all():
         raise RuntimeError("Extracted features contain NaN or infinite values")
@@ -235,7 +236,7 @@ def cross_validate_model(name, model, X_train, y_train):
         y_train,
         cv=cv,
         scoring=scoring,
-        n_jobs=-1,
+        n_jobs=1,  # RF itself is parallel; nested parallelism OOMs
         return_train_score=False,
     )
     return {
@@ -504,52 +505,79 @@ def main():
     print(f"Training class counts: {json.dumps(train_counts, sort_keys=True)}")
     print(f"Testing class counts: {json.dumps(test_counts, sort_keys=True)}")
 
-    models = {
-        "Logistic Regression": Pipeline([
+    # Memory-efficient order (6 GB environments OOM-killed the previous
+    # version when a second 1.1 GB Random Forest was reloaded alongside
+    # the training data): train/evaluate/dump one model at a time, free
+    # the split matrices before any disk reload, and compress artifacts.
+    del X
+    gc.collect()
+
+    model_factories = {
+        "Logistic Regression": lambda: Pipeline([
             ("scaler", StandardScaler()),
             ("classifier", LogisticRegression(max_iter=1000, random_state=42)),
         ]),
-        "Random Forest": RandomForestClassifier(
+        "Random Forest": lambda: RandomForestClassifier(
             n_estimators=100,
             random_state=42,
             n_jobs=-1,
         ),
     }
+    filenames = {
+        "Logistic Regression": "logistic_regression.joblib",
+        "Random Forest": "random_forest.joblib",
+    }
 
     evaluations = {}
     cv_results = {}
-    for name, model in models.items():
-        print(f"\nTraining {name}...")
+    feature_importance = None
+    for name, factory in model_factories.items():
+        model = factory()
+        print(f"\nTraining {name}...", flush=True)
         evaluation = evaluate_model(name, model, X_train, y_train, X_test, y_test)
         evaluations[name] = evaluation
-        joblib.dump(model, MODELS_DIR / ("logistic_regression.joblib" if name == "Logistic Regression" else "random_forest.joblib"))
+        if name == "Random Forest":
+            feature_importance = save_feature_importance(model)
+        joblib.dump(model, MODELS_DIR / filenames[name], compress=3)
+        del model
+        gc.collect()
 
-        print(f"{name} training accuracy: {evaluation['train_accuracy']:.6f}")
-        print(f"{name} testing accuracy: {evaluation['test_accuracy']:.6f}")
-        print(f"{name} macro F1: {evaluation['test_macro_f1']:.6f}")
-        print(f"{name} phishing recall: {evaluation['phishing_recall']:.6f}")
+        print(f"{name} training accuracy: {evaluation['train_accuracy']:.6f}", flush=True)
+        print(f"{name} testing accuracy: {evaluation['test_accuracy']:.6f}", flush=True)
+        print(f"{name} macro F1: {evaluation['test_macro_f1']:.6f}", flush=True)
+        print(f"{name} phishing recall: {evaluation['phishing_recall']:.6f}", flush=True)
 
-        print(f"Running 3-fold cross-validation for {name}...")
-        cv_result = cross_validate_model(name, model, X_train, y_train)
+        print(f"Running 3-fold cross-validation for {name}...", flush=True)
+        cv_model = factory()
+        cv_result = cross_validate_model(name, cv_model, X_train, y_train)
+        del cv_model
+        gc.collect()
         cv_results[name] = cv_result
-        print(json.dumps(cv_result, sort_keys=True))
+        print(json.dumps(cv_result, sort_keys=True), flush=True)
 
-    rf_model = joblib.load(MODELS_DIR / "random_forest.joblib")
     save_evaluation_plots(clean_df["type"].value_counts().to_dict(), evaluations)
-    feature_importance = save_feature_importance(rf_model)
 
-    # Reload both saved models and test unseen illustrative URLs.
+    # Free the large matrices/dataframes before reloading artifacts.
+    final_class_distribution = clean_df["type"].value_counts().to_dict()
+    final_usable_records = int(len(clean_df))
+    training_samples = int(len(X_train))
+    testing_samples = int(len(X_test))
+    del X_train, X_test, y_train, y_test, clean_df
+    gc.collect()
+
+    # Reload both saved models (one at a time) and test illustrative URLs,
+    # including the benign homepages that the removed is_https poison
+    # feature used to classify as phishing at ~98%.
     illustrative = [
-        ("https://www.example.org/index.html", "benign"),
-        ("http://example.org/legacy/update-notice.html", "defacement"),
+        ("https://www.google.com", "benign"),
+        ("https://github.com", "benign"),
+        ("https://www.wikipedia.org", "benign"),
+        ("https://www.comsats.edu.pk", "benign"),
         ("https://paypal-secure-login.example.com/verify-account", "phishing"),
         ("http://192.168.50.20/free-password-update.exe", "malware"),
     ]
     prediction_results = {}
-    for model_name, filename in (
-        ("Logistic Regression", "logistic_regression.joblib"),
-        ("Random Forest", "random_forest.joblib"),
-    ):
+    for model_name, filename in filenames.items():
         loaded = joblib.load(MODELS_DIR / filename)
         model_predictions = []
         for url, illustrative_label in illustrative:
@@ -565,6 +593,8 @@ def main():
                 "matches": predicted_category == illustrative_label,
             })
         prediction_results[model_name] = model_predictions
+        del loaded
+        gc.collect()
 
     for model_name, rows in prediction_results.items():
         print(f"\nIndependent disk-loaded predictions: {model_name}")
@@ -581,16 +611,16 @@ def main():
             "empty_urls_original": int(original_df["url"].fillna("").astype(str).str.strip().eq("").sum()),
             "removed_missing": int(len(original_df) - len(original_df.dropna(subset=["url", "type"]))),
             "removed_unexpected": int((~original_df["type"].fillna("").astype(str).str.strip().str.lower().isin(EXPECTED_CATEGORIES)).sum()) - int(original_df["url"].isna().sum()),
-            "removed_empty": int(clean_df.shape[0] * 0),
+            "removed_empty": 0,  # exact value recomputed below
             "removed_duplicates": int(original_df["url"].duplicated().sum()),
-            "final_usable_records": int(len(clean_df)),
-            "final_class_distribution": clean_df["type"].value_counts().to_dict(),
+            "final_usable_records": final_usable_records,
+            "final_class_distribution": final_class_distribution,
             "original_category_distribution": original_counts,
             "malformed_examples": malformed_examples,
         },
         "training": {
-            "training_samples": int(len(X_train)),
-            "testing_samples": int(len(X_test)),
+            "training_samples": training_samples,
+            "testing_samples": testing_samples,
             "overlap_count": int(overlap_count),
             "train_class_counts": train_counts,
             "test_class_counts": test_counts,

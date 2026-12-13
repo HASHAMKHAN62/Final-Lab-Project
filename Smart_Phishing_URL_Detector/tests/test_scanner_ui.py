@@ -203,15 +203,15 @@ class TestScannerHtmlBuilders(unittest.TestCase):
         self.assertIn("Potential Threat Detected", banner)
         self.assertIn("disagree", banner)
 
-    def test_feature_rows_all_eleven(self):
+    def test_feature_rows_all_nineteen(self):
         features = {name: 1 for name in ui.FEATURE_ORDER}
         rows = ui.feature_rows(features)
-        self.assertEqual(len(rows), 11)
+        self.assertEqual(len(rows), 19)
         labels = [label for label, _value in rows]
         self.assertIn("URL length", labels)
         self.assertIn("Suspicious word count", labels)
         values = dict(rows)
-        self.assertEqual(values["HTTPS"], "Yes")
+        self.assertEqual(values["Digit in hostname"], "Yes")
         self.assertEqual(values["IP address hostname"], "Yes")
 
     def test_scanner_page_title(self):

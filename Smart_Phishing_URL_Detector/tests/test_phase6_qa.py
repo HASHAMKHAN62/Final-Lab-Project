@@ -138,15 +138,15 @@ class MetricsConsistencyTests(unittest.TestCase):
                           "phishing": 2, "malware": 3})
         self.assertEqual(self.metrics["feature_names"],
                          features.FEATURE_NAMES)
-        self.assertEqual(len(features.FEATURE_NAMES), 11)
+        self.assertEqual(len(features.FEATURE_NAMES), 19)
 
     def test_feature_vector_shape_and_canonicalisation(self):
         bare = features.extract_url_features("example.com/login")
         full = features.extract_url_features("https://example.com/login")
         self.assertEqual(set(bare), set(features.FEATURE_NAMES))
+        self.assertNotIn("is_https", features.FEATURE_NAMES)
         for name in features.FEATURE_NAMES:
-            if name != "is_https":
-                self.assertEqual(bare[name], full[name], name)
+            self.assertEqual(bare[name], full[name], name)
 
     def test_evaluation_covers_four_categories(self):
         for model in ("Logistic Regression", "Random Forest"):

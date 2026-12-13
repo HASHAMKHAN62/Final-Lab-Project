@@ -2,55 +2,55 @@
   "cross_validation": {
     "Logistic Regression": {
       "fold_accuracy": [
-        0.7525809376188108,
-        0.7521890445412803,
-        0.7512297838738923
+        0.7671862661948352,
+        0.7677126897318165,
+        0.7671921153452461
       ],
       "fold_macro_f1": [
-        0.5852337730546945,
-        0.5845593483717048,
-        0.5830033137699371
+        0.610701729235071,
+        0.6107630273912421,
+        0.6110086834800081
       ],
       "fold_macro_precision": [
-        0.7085422892286422,
-        0.705958804095173,
-        0.7063769567609615
+        0.7523162794181804,
+        0.7515924571806417,
+        0.7559631911561742
       ],
       "fold_macro_recall": [
-        0.575086057688754,
-        0.5751452345199056,
-        0.5720888461826009
+        0.5642454138609174,
+        0.5647070081581993,
+        0.5629258654023314
       ],
-      "mean_accuracy": 0.7519999220113278,
-      "mean_macro_f1": 0.5842654783987787,
-      "mean_macro_precision": 0.7069593500282588,
-      "mean_macro_recall": 0.5741067127970868
+      "mean_accuracy": 0.7673636904239659,
+      "mean_macro_f1": 0.6108244800354404,
+      "mean_macro_precision": 0.7532906425849987,
+      "mean_macro_recall": 0.5639594291404827
     },
     "Random Forest": {
       "fold_accuracy": [
-        0.9367063434036206,
-        0.9367765332085515,
-        0.9361565232649958
+        0.9069692627145907,
+        0.9077705963208844,
+        0.9074430438978738
       ],
       "fold_macro_f1": [
-        0.9108008068589353,
-        0.9109249393485441,
-        0.9110604367553855
+        0.8796432218903855,
+        0.8816513605854344,
+        0.8808487711480177
       ],
       "fold_macro_precision": [
-        0.9243119848489685,
-        0.923223455915132,
-        0.9242287984947528
+        0.9038651172405543,
+        0.9046269473093548,
+        0.9042160133497384
       ],
       "fold_macro_recall": [
-        0.8989916211318391,
-        0.9001999405072768,
-        0.8994739622525516
+        0.8597586213314011,
+        0.8627882842998548,
+        0.8615325628785556
       ],
-      "mean_accuracy": 0.9365464666257225,
-      "mean_macro_f1": 0.9109287276542882,
-      "mean_macro_precision": 0.9239214130862844,
-      "mean_macro_recall": 0.8995551746305558
+      "mean_accuracy": 0.9073943009777828,
+      "mean_macro_f1": 0.8807144512079459,
+      "mean_macro_precision": 0.9042360259665493,
+      "mean_macro_recall": 0.8613598228366038
     }
   },
   "dataset": {
@@ -82,37 +82,61 @@
     "Logistic Regression": [
       {
         "illustrative_expected_category": "benign",
-        "matches": false,
-        "predicted_category": "malware",
-        "probabilities": [
-          0.01084522989684725,
-          9.307196106371673e-13,
-          0.47594740220547294,
-          0.513207367896749
-        ],
-        "url": "https://www.example.org/index.html"
-      },
-      {
-        "illustrative_expected_category": "defacement",
-        "matches": false,
+        "matches": true,
         "predicted_category": "benign",
         "probabilities": [
-          0.8238920622807183,
-          0.0003249064066819645,
-          0.17494692322650043,
-          0.0008361080860993499
+          0.5665731269077612,
+          0.04107261877712524,
+          0.3860761135058437,
+          0.006278140809269902
         ],
-        "url": "http://example.org/legacy/update-notice.html"
+        "url": "https://www.google.com"
+      },
+      {
+        "illustrative_expected_category": "benign",
+        "matches": true,
+        "predicted_category": "benign",
+        "probabilities": [
+          0.7259681898402878,
+          0.016783220970614868,
+          0.2432330975507452,
+          0.014015491638352254
+        ],
+        "url": "https://github.com"
+      },
+      {
+        "illustrative_expected_category": "benign",
+        "matches": true,
+        "predicted_category": "benign",
+        "probabilities": [
+          0.6199864234740732,
+          0.04033954885181169,
+          0.3294136129168763,
+          0.010260414757238726
+        ],
+        "url": "https://www.wikipedia.org"
+      },
+      {
+        "illustrative_expected_category": "benign",
+        "matches": false,
+        "predicted_category": "phishing",
+        "probabilities": [
+          0.1683014125644216,
+          0.3388845049942012,
+          0.47619088429980666,
+          0.01662319814157047
+        ],
+        "url": "https://www.comsats.edu.pk"
       },
       {
         "illustrative_expected_category": "phishing",
-        "matches": true,
-        "predicted_category": "phishing",
+        "matches": false,
+        "predicted_category": "benign",
         "probabilities": [
-          0.12399186841119561,
-          1.374989793735036e-25,
-          0.8760074084137967,
-          7.231750076404843e-07
+          0.8626872150947874,
+          4.587618659586704e-09,
+          0.13731146045687753,
+          1.3198607162522467e-06
         ],
         "url": "https://paypal-secure-login.example.com/verify-account"
       },
@@ -121,10 +145,10 @@
         "matches": false,
         "predicted_category": "phishing",
         "probabilities": [
-          0.09365632327057474,
-          4.349999002081333e-13,
-          0.8995220498179107,
-          0.006821626911079476
+          0.12093731094959555,
+          4.51410390511874e-08,
+          0.8299254423771637,
+          0.04913720153220157
         ],
         "url": "http://192.168.50.20/free-password-update.exe"
       }
@@ -132,37 +156,61 @@
     "Random Forest": [
       {
         "illustrative_expected_category": "benign",
-        "matches": false,
-        "predicted_category": "phishing",
+        "matches": true,
+        "predicted_category": "benign",
         "probabilities": [
+          0.6673333333333332,
           0.0,
-          0.008,
-          0.972,
-          0.02
+          0.33266666666666667,
+          0.0
         ],
-        "url": "https://www.example.org/index.html"
+        "url": "https://www.google.com"
       },
       {
-        "illustrative_expected_category": "defacement",
-        "matches": false,
-        "predicted_category": "malware",
+        "illustrative_expected_category": "benign",
+        "matches": true,
+        "predicted_category": "benign",
         "probabilities": [
-          0.01,
-          0.20666666666666664,
-          0.36333333333333334,
-          0.42
+          0.7877806433479948,
+          0.0,
+          0.17797040693009225,
+          0.03424894972191309
         ],
-        "url": "http://example.org/legacy/update-notice.html"
+        "url": "https://github.com"
+      },
+      {
+        "illustrative_expected_category": "benign",
+        "matches": true,
+        "predicted_category": "benign",
+        "probabilities": [
+          0.98,
+          0.0,
+          0.02,
+          0.0
+        ],
+        "url": "https://www.wikipedia.org"
+      },
+      {
+        "illustrative_expected_category": "benign",
+        "matches": true,
+        "predicted_category": "benign",
+        "probabilities": [
+          0.7481666666666666,
+          0.0,
+          0.25183333333333335,
+          0.0
+        ],
+        "url": "https://www.comsats.edu.pk"
       },
       {
         "illustrative_expected_category": "phishing",
         "matches": true,
         "predicted_category": "phishing",
         "probabilities": [
+          0.3625,
           0.0,
-          0.0,
-          0.9953846153846154,
-          0.004615384615384616
+          0.6375,
+          0.0
         ],
         "url": "https://paypal-secure-login.example.com/verify-account"
       },
@@ -171,10 +219,10 @@
         "matches": false,
         "predicted_category": "phishing",
         "probabilities": [
-          0.08,
-          0.0,
-          0.4714285714285715,
-          0.44857142857142857
+          0.01,
+          0.01,
+          0.58,
+          0.4
         ],
         "url": "http://192.168.50.20/free-password-update.exe"
       }
@@ -182,182 +230,190 @@
   },
   "evaluation": {
     "Logistic Regression": {
-      "accuracy_difference": -0.0007004304397620897,
+      "accuracy_difference": 0.0002822546554311911,
       "classification_report": {
-        "accuracy": 0.7527295982031444,
+        "accuracy": 0.7670014973795857,
         "benign": {
-          "f1-score": 0.8461415280984776,
-          "precision": 0.7585462763149364,
-          "recall": 0.9566085778359186,
+          "f1-score": 0.8537285596035163,
+          "precision": 0.7740590146491612,
+          "recall": 0.9516795925995141,
           "support": 85616.0
         },
         "defacement": {
-          "f1-score": 0.609332168569449,
-          "precision": 0.7155288291475062,
-          "recall": 0.5305844087713776,
+          "f1-score": 0.6798700738739256,
+          "precision": 0.7519552362179691,
+          "recall": 0.6203966005665722,
           "support": 19062.0
         },
         "macro avg": {
-          "f1-score": 0.5832410557836236,
-          "precision": 0.7056559627742,
-          "recall": 0.5727647531064138,
+          "f1-score": 0.6082705514599619,
+          "precision": 0.7561149181358304,
+          "recall": 0.5603139355661392,
           "support": 128224.0
         },
         "malware": {
-          "f1-score": 0.7865019850022056,
-          "precision": 0.8218483521548744,
-          "recall": 0.7540706280397547,
+          "f1-score": 0.6848648648648649,
+          "precision": 0.948708348932984,
+          "recall": 0.5358426728695285,
           "support": 4729.0
         },
         "phishing": {
-          "f1-score": 0.09098854146436201,
-          "precision": 0.5267003934794828,
-          "recall": 0.04979539777860446,
+          "f1-score": 0.21461870749754075,
+          "precision": 0.5497370727432077,
+          "recall": 0.13333687622894191,
           "support": 18817.0
         },
         "weighted avg": {
-          "f1-score": 0.6979180351475577,
-          "precision": 0.7204622433837127,
-          "recall": 0.7527295982031444,
+          "f1-score": 0.7278646265295623,
+          "precision": 0.744294762220041,
+          "recall": 0.7670014973795857,
           "support": 128224.0
         }
       },
       "confusion_matrix": [
         [
-          81901,
-          2880,
-          720,
-          115
+          81479,
+          2325,
+          1754,
+          58
         ],
         [
-          8947,
-          10114,
-          1,
-          0
+          6981,
+          11826,
+          253,
+          2
         ],
         [
-          16283,
-          939,
-          937,
-          658
+          15053,
+          1178,
+          2509,
+          77
         ],
         [
-          840,
-          202,
-          121,
-          3566
+          1749,
+          398,
+          48,
+          2534
         ]
       ],
-      "legitimate_as_phishing": 842,
-      "macro_f1_difference": 0.0012528671946459013,
+      "legitimate_as_phishing": 2055,
+      "macro_f1_difference": 0.0020810970235976,
       "phishing_actual": 18817,
-      "phishing_correct": 937,
-      "phishing_missed": 17880,
-      "phishing_recall": 0.04979539777860446,
+      "phishing_correct": 2509,
+      "phishing_missed": 16308,
+      "phishing_recall": 0.13333687622894191,
       "probability_shape": [
         128224,
         4
       ],
-      "test_accuracy": 0.7527295982031444,
-      "test_macro_f1": 0.5832410557836236,
-      "train_accuracy": 0.7520291677633824,
-      "train_macro_f1": 0.5844939229782695
+      "test_accuracy": 0.7670014973795857,
+      "test_macro_f1": 0.6082705514599619,
+      "train_accuracy": 0.7672837520350169,
+      "train_macro_f1": 0.6103516484835595
     },
     "Random Forest": {
-      "accuracy_difference": 0.03304563127340199,
+      "accuracy_difference": 0.06277485990619369,
       "classification_report": {
-        "accuracy": 0.9390519715497879,
+        "accuracy": 0.9117715872223608,
         "benign": {
-          "f1-score": 0.9630068480022304,
-          "precision": 0.9578052246652263,
-          "recall": 0.9682652775182209,
+          "f1-score": 0.9400995093318659,
+          "precision": 0.9230414227825304,
+          "recall": 0.957799943935713,
           "support": 85616.0
         },
         "defacement": {
-          "f1-score": 0.9607018449232357,
-          "precision": 0.9453105164271569,
-          "recall": 0.9766026649879341,
+          "f1-score": 0.9491020312132382,
+          "precision": 0.9459121463185869,
+          "recall": 0.9523135033050047,
           "support": 19062.0
         },
         "macro avg": {
-          "f1-score": 0.9149560315596315,
-          "precision": 0.9263804642860068,
-          "recall": 0.90485892803625,
+          "f1-score": 0.8880163725210984,
+          "precision": 0.9093241799947315,
+          "recall": 0.8702849370234278,
           "support": 128224.0
         },
         "malware": {
-          "f1-score": 0.9313833296679129,
-          "precision": 0.9702176403207331,
-          "recall": 0.8955381687460351,
+          "f1-score": 0.9433838051349572,
+          "precision": 0.9803876852907639,
+          "recall": 0.909071685345739,
           "support": 4729.0
         },
         "phishing": {
-          "f1-score": 0.8047321036451471,
-          "precision": 0.8321884757309111,
-          "recall": 0.7790296008928097,
+          "f1-score": 0.7194801444043322,
+          "precision": 0.7879554655870445,
+          "recall": 0.6619546155072541,
           "support": 18817.0
         },
         "weighted avg": {
-          "f1-score": 0.9382709058115171,
-          "precision": 0.9379711360430011,
-          "recall": 0.9390519715497879,
+          "f1-score": 0.9091828550168712,
+          "precision": 0.9087323991278191,
+          "recall": 0.9117715872223608,
           "support": 128224.0
         }
       },
       "confusion_matrix": [
         [
-          82899,
-          303,
-          2388,
-          26
+          82003,
+          599,
+          2976,
+          38
         ],
         [
-          133,
-          18616,
-          282,
-          31
+          636,
+          18153,
+          265,
+          8
         ],
         [
-          3430,
-          655,
-          14659,
-          73
+          5893,
+          428,
+          12456,
+          40
         ],
         [
-          89,
-          119,
-          286,
-          4235
+          308,
+          11,
+          111,
+          4299
         ]
       ],
-      "legitimate_as_phishing": 2956,
-      "macro_f1_difference": 0.04763394706508706,
+      "legitimate_as_phishing": 3352,
+      "macro_f1_difference": 0.08130246919055739,
       "phishing_actual": 18817,
-      "phishing_correct": 14659,
-      "phishing_missed": 4158,
-      "phishing_recall": 0.7790296008928097,
+      "phishing_correct": 12456,
+      "phishing_missed": 6361,
+      "phishing_recall": 0.6619546155072541,
       "probability_shape": [
         128224,
         4
       ],
-      "test_accuracy": 0.9390519715497879,
-      "test_macro_f1": 0.9149560315596315,
-      "train_accuracy": 0.9720976028231899,
-      "train_macro_f1": 0.9625899786247185
+      "test_accuracy": 0.9117715872223608,
+      "test_macro_f1": 0.8880163725210984,
+      "train_accuracy": 0.9745464471285545,
+      "train_macro_f1": 0.9693188417116558
     }
   },
   "feature_importance": {
-    "has_at_symbol": 0.0013831544867299696,
-    "has_ip_address": 0.03629627074068992,
-    "hostname_length": 0.11105148067665165,
-    "is_https": 0.03149198820172983,
-    "num_digits": 0.07477261540963717,
-    "num_dots": 0.1258440147188623,
-    "num_hyphens": 0.03601224346942065,
-    "num_slashes": 0.22851359476820046,
-    "num_special_chars": 0.17981848158906932,
-    "suspicious_word_count": 0.032633566365651824,
-    "url_length": 0.142182589573357
+    "digit_ratio": 0.059104847801951514,
+    "has_at_symbol": 0.0012959012028776404,
+    "has_ip_address": 0.019789045211924042,
+    "hostname_entropy": 0.11796167578003912,
+    "hostname_has_digit": 0.009346596775004854,
+    "hostname_has_hyphen": 0.011385828397248823,
+    "hostname_label_count": 0.037751306983871205,
+    "hostname_length": 0.05912596832377247,
+    "hostname_vowel_ratio": 0.1047830909572468,
+    "max_label_length": 0.06442487213111993,
+    "num_digits": 0.04056642892308092,
+    "num_dots": 0.07664373002819065,
+    "num_hyphens": 0.03245456321110656,
+    "num_slashes": 0.060939059177130654,
+    "num_special_chars": 0.07662882424522947,
+    "subdomain_count": 0.03964992832225372,
+    "suspicious_word_count": 0.024608395423467173,
+    "tld_length": 0.05909518294495226,
+    "url_length": 0.10444475415953233
   },
   "feature_names": [
     "url_length",
@@ -369,8 +425,16 @@
     "num_special_chars",
     "has_at_symbol",
     "has_ip_address",
-    "is_https",
-    "suspicious_word_count"
+    "suspicious_word_count",
+    "subdomain_count",
+    "digit_ratio",
+    "hostname_entropy",
+    "tld_length",
+    "hostname_vowel_ratio",
+    "max_label_length",
+    "hostname_has_digit",
+    "hostname_has_hyphen",
+    "hostname_label_count"
   ],
   "label_map": {
     "benign": 0,

@@ -3,7 +3,7 @@
 COMSATS University Islamabad, Abbottabad Campus — AI Lab final project.
 
 A Streamlit app that classifies a URL into one of four categories —
-**benign**, **defacement**, **phishing**, or **malware** — using 11 lexical
+**benign**, **defacement**, **phishing**, or **malware** — using 19 lexical
 URL features and two scikit-learn models (Random Forest and a Logistic
 Regression baseline) trained on the `malicious_phish.csv` dataset
 (651,191 URLs; 641,119 after cleaning). Optionally, a VirusTotal lookup
@@ -43,7 +43,7 @@ navigation:
   records only.
 - **About Project** — "ABOUT PHISHGUARD AI": project overview and
   objectives, the four classification categories, the machine-learning
-  engine (both models, real held-out metrics, 11 lexical features),
+  engine (both models, real held-out metrics, 19 lexical features),
   training-dataset details, VirusTotal/hybrid explanation, system
   architecture (including local SQLite scan-history storage) and module
   map, technology stack, step-by-step workflow, project team, and
@@ -118,8 +118,12 @@ Model files (`*.joblib`) are **not committed to git** (see `.gitignore`).
 The only model shipped in this repository is the small Logistic Regression
 baseline (`Smart_Phishing_URL_Detector/models/logistic_regression.joblib`).
 
-That means a fresh clone **does run**, but only with the baseline model,
-which misses most phishing URLs (about 5% phishing recall — see
+**Retraining is required after the feature-set change** (19 features,
+`is_https` removed): model artifacts trained on the old 11-feature set —
+including the Logistic Regression artifact shipped in the repo — are
+rejected by the app with retrain guidance until `python train_models.py`
+is run. A fresh clone **does run**, but only with the baseline model,
+which misses most phishing URLs (about 13% phishing recall — see
 `Smart_Phishing_URL_Detector/models/metrics.json`). The app shows a warning
 in this state. To train both models, including the Random Forest that the
 scanner uses by default when present, run:
@@ -183,14 +187,22 @@ unaffected.
 
 ## How it works
 
-- `Smart_Phishing_URL_Detector/features.py` — the 11 lexical features
+- `Smart_Phishing_URL_Detector/features.py` — the 19 lexical features
   (`url_length`, `hostname_length`, `num_dots`, `num_hyphens`,
   `num_slashes`, `num_digits`, `num_special_chars`, `has_at_symbol`,
-  `has_ip_address`, `is_https`, `suspicious_word_count`) plus input
-  validation. URLs are canonicalised before counting: the scheme is
-  stripped and recorded only as `is_https`, so `https://example.com/login`
-  and `example.com/login` produce identical features apart from `is_https`.
-  This keeps app input consistent with the scheme-less URLs in the dataset.
+  `has_ip_address`, `suspicious_word_count`, `subdomain_count`,
+  `digit_ratio`, `hostname_entropy`, `tld_length`,
+  `hostname_vowel_ratio`, `max_label_length`, `hostname_has_digit`,
+  `hostname_has_hyphen`, `hostname_label_count`) plus input validation.
+  URLs are canonicalised before counting: the scheme is stripped and is
+  **not** a feature, and host-only URLs gain the implied homepage path
+  `/`, so `https://example.com`, `http://example.com` and `example.com`
+  produce identical features. (An earlier `is_https` feature was removed
+  as a poison feature: only 0.46% of benign training URLs use https
+  versus 20.8% of malware and 7.4% of phishing, so the model had learned
+  "https = suspicious" and classified google.com/github.com as phishing
+  at ~98%. Hostname-quality features were added so short homepages are
+  distinguished from phishing bare domains by hostname shape.)
   Only http/https URLs and bare domains are accepted; other schemes
   (`javascript:`, `data:`, `ftp:` …) and malformed input are rejected with
   an explanation instead of a prediction.
@@ -232,7 +244,7 @@ Final-Lab-Project/
 └── Smart_Phishing_URL_Detector/
     ├── app.py                  # Streamlit entry point (5 pages)
     ├── ui.py                   # theme, components, pure helpers
-    ├── features.py             # validation + 11 lexical features
+    ├── features.py             # validation + 19 lexical features
     ├── threat_intel.py         # VirusTotal v3 lookup + cache
     ├── hybrid_detector.py      # ML + VirusTotal combination rules
     ├── scan_history.py         # SQLite persistence (parameterised)
@@ -249,10 +261,16 @@ Final-Lab-Project/
 
 ## Results (held-out test set, from `models/metrics.json`)
 
+These are the retrained 19-feature results after removing the
+`is_https` poison feature (see `features.py`). They are lower than the
+previously recorded 93.9% Random Forest accuracy, which was flattered
+by scheme leakage in the dataset distribution while real benign
+homepages (google.com, github.com) were classified as phishing.
+
 | Model | Accuracy | Macro F1 | Phishing recall |
 | --- | --- | --- | --- |
-| Random Forest | 93.9% | 0.915 | 77.9% |
-| Logistic Regression (baseline) | 75.3% | 0.583 | 5.0% |
+| Random Forest | 91.2% | 0.888 | 66.2% |
+| Logistic Regression (baseline) | 76.7% | 0.608 | 13.3% |
 
 ## Tests
 
@@ -291,7 +309,7 @@ runbook.
   same-domain URLs can appear on both sides and the held-out accuracy may
   be optimistic. Class imbalance is severe (benign dominates; malware is
   the smallest class), and Logistic Regression is a weak baseline
-  (about 5% phishing recall) kept only for comparison.
+  (about 13% phishing recall) kept only for comparison.
 - VirusTotal free-tier quotas apply (rate limits are surfaced as
   "API unavailable", never as a clean result), and scan history is a
   local single-user SQLite database with no authentication or expiry —

@@ -92,7 +92,7 @@ def fixture_metrics():
             },
         },
         "feature_importance": {
-            "url_length": 0.14, "num_slashes": 0.23, "is_https": 0.03,
+            "url_length": 0.14, "num_slashes": 0.23, "hostname_entropy": 0.03,
             "has_at_symbol": 0.001, "broken": "not-a-number",
         },
     }
@@ -198,7 +198,7 @@ class TestFeatureImportance(unittest.TestCase):
     def test_sorted_descending_with_percent_and_labels(self):
         rows = ui.feature_importance_rows(fixture_metrics())
         self.assertEqual([r["feature"] for r in rows],
-                         ["num_slashes", "url_length", "is_https", "has_at_symbol"])
+                         ["num_slashes", "url_length", "hostname_entropy", "has_at_symbol"])
         self.assertAlmostEqual(rows[0]["percent"], 23.0)
         self.assertEqual(rows[0]["label"], "Number of slashes")
 

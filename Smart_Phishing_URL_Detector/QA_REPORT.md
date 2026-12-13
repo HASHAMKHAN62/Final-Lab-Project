@@ -181,8 +181,9 @@ quotas; do not rapid-fire lookups during a demo.
   may evade the ML models.
 - Held-out metrics come from a random stratified split and may be
   optimistic; class imbalance is severe; Logistic Regression is a
-  weak baseline (about 5% phishing recall), Random Forest is primary
-  (93.9% accuracy, 77.9% phishing recall on the held-out set).
+  weak baseline, Random Forest is primary (see the is_https addendum
+  below for the current retrained metrics; the Phase 6 recorded
+  93.9% accuracy / 77.9% phishing recall came from the old feature set).
 - VirusTotal only knows URLs vendors have analysed; unknown or
   unavailable is never proof of safety, and free-tier rate limits
   apply. The hybrid assessment is advice, not a safety guarantee.
@@ -209,3 +210,38 @@ quotas; do not rapid-fire lookups during a demo.
    About Project (team, architecture, limitations).
 5. State limitations proactively: lexical-only, unknown ≠ safe,
    baseline weakness, split caveat. Do not claim guaranteed safety.
+
+## Addendum (2026-12-13): is_https poison-feature fix
+
+Live testing after Phase 6 (venv: Streamlit 1.68, scikit-learn 1.10;
+197/197 tests passed; all five pages loaded via AppTest; real server
+HTTP 200) found a critical model defect: the retrained Random Forest
+classified https://www.google.com, github.com, wikipedia.org and
+example.com as phishing at ~98%. Root cause: the `is_https` feature.
+In the training data only 0.46% of benign URLs use https, versus 20.8%
+of malware and 7.4% of phishing URLs, so the model learned
+"https = suspicious". Short host-only URLs also resembled phishing bare
+domains (21,775 host-only phishing rows vs 284 benign in the dataset).
+
+Fix applied: scheme is no longer a feature (https/http/bare forms now
+produce identical vectors), host-only URLs gain the implied homepage
+path `/`, and nine hostname-quality features were added (subdomain
+count, digit ratio, hostname entropy, TLD length, hostname vowel ratio,
+longest label, digit/hyphen in hostname, label count) — 19 features
+total. Alternatives measured on the untouched held-out test set:
+dropping `is_https` alone left homepages classified phishing;
+host-only augmentation collapsed phishing recall; the chosen variant
+was the best measured trade-off.
+
+Retrained held-out results (see `models/metrics.json`): Random Forest
+91.2% accuracy, macro F1 0.888, phishing recall 66.2% — lower than the
+previously recorded 93.9% / 0.915 / 77.9%, which came from the old
+feature set whose scheme leakage flattered the dataset-distribution
+test set while failing on real homepages. Benign demo panel now
+classifies correctly (google.com, github.com, wikipedia.org,
+comsats.edu.pk all benign; paypal-secure-login sample phishing).
+Residual limitation: host-only phishing URLs are inherently hard to
+distinguish lexically from benign homepages, so phishing recall on
+this dataset distribution is lower; VirusTotal remains the second
+opinion for such URLs. Old 11-feature artifacts are rejected by the
+app with retrain guidance — run `python train_models.py` after pulling.

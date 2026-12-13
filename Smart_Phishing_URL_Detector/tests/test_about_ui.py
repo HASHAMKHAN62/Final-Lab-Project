@@ -74,7 +74,7 @@ class AboutStatsTests(unittest.TestCase):
         self.assertAlmostEqual(stats["macro_f1"], 0.915)
         self.assertAlmostEqual(stats["phishing_recall"], 0.7790)
         self.assertAlmostEqual(stats["phishing_precision"], 0.83)
-        self.assertEqual(stats["feature_count"], 11)
+        self.assertEqual(stats["feature_count"], 19)
         self.assertEqual(stats["category_count"], 4)
 
     def test_missing_metrics_honest_fallback(self):
@@ -83,7 +83,7 @@ class AboutStatsTests(unittest.TestCase):
             self.assertFalse(stats["metrics_available"])
             self.assertIsNone(stats["accuracy"])
             self.assertIsNone(stats["dataset_size"])
-            self.assertEqual(stats["feature_count"], 11)
+            self.assertEqual(stats["feature_count"], 19)
 
     def test_hero_shows_real_numbers(self):
         hero = ui.hero_html(ui.about_stats(fixture_metrics()))
@@ -148,9 +148,9 @@ class AboutContentTests(unittest.TestCase):
         self.assertEqual(facts["Duplicate URLs removed"], "10,072")
         self.assertIn("18.1 to 1", facts["Class imbalance"])
         self.assertIn("malicious_phish.csv", facts["Source file"])
-        # Original columns (2) kept distinct from extracted features (11).
+        # Original columns (2) kept distinct from extracted features (19).
         self.assertIn("2 (url, type)", facts["Dataset columns"])
-        self.assertIn("11 lexical features",
+        self.assertIn("19 lexical features",
                       facts["Extracted ML features"])
         rendered = ui.dataset_facts_html(ui.dataset_facts(fixture_metrics()))
         self.assertIn('href="https://www.kaggle.com/datasets/'
@@ -251,7 +251,7 @@ class AboutContentTests(unittest.TestCase):
         self.assertIn("Malicious URLs", rendered)
         self.assertIn("not a guarantee", rendered)
 
-    def test_feature_chips_all_eleven(self):
+    def test_feature_chips_all_nineteen(self):
         rendered = ui.feature_chips_html()
         for label in ui.FEATURE_LABELS.values():
             self.assertIn(label, rendered)
