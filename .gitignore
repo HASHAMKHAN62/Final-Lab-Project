@@ -7,3 +7,8 @@ Smart_Phishing_URL_Detector/models/*.joblib
 # Streamlit secrets (API keys) - never commit
 .streamlit/secrets.toml
 **/.streamlit/secrets.toml
+
+# Local scan-history database (submitted URLs) - never commit
+Smart_Phishing_URL_Detector/data/scan_history.db
+**/data/scan_history.db
+*.db-journal

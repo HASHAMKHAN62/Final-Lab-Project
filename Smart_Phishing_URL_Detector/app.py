@@ -6,9 +6,10 @@ cards, VirusTotal intelligence, hybrid assessment, expandable details).
 Phase 3: the Model Analytics page (headline KPIs, model comparison,
 per-class performance, dark confusion matrices, feature importance,
 cross-validation, dataset split, and data-derived insights -- all from
-the real models/metrics.json). Phase 4: the Scan History page (session-
-only records with search, category/VirusTotal filters, sorting, stored
-report detail, clear, and CSV export). Phase 5: the About Project page
+the real models/metrics.json). Phase 4: the Scan History page
+(persistent local SQLite records via scan_history.py, with search,
+category/threat-status/date filters, threat-priority sorting, stored
+report detail, confirmed delete/clear, and CSV export). Phase 5: the About Project page
 (hero with real headline stats, objectives, dataset, categories, models,
 VirusTotal integration, architecture flow, module map, tech stack,
 group members, limitations).
@@ -20,12 +21,12 @@ group members, limitations).
 
 Presentation and orchestration only. Feature extraction (features.py),
 VirusTotal access (threat_intel.py), and hybrid rules (hybrid_detector.py)
-are unchanged.
+are unchanged; persistence lives in scan_history.py.
 """
 
 import html
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -34,6 +35,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
 
+import scan_history
 import ui
 from features import FEATURE_NAMES, extract_url_features, validate_url
 from hybrid_detector import combine_results
@@ -155,14 +157,26 @@ def predict_with_model(model, vector):
 
 
 def record_scan(result):
-    """Append the completed scan to session-only history (Phase 4).
+    """Persist a completed scan to local SQLite history (Phase 4).
 
     Stores the full report payload already computed by the scanner so the
-    history detail view never re-runs models or VirusTotal. Nothing is
-    written to disk and no secret is included.
+    history detail view never re-runs models or VirusTotal. No secret or
+    raw VirusTotal response is stored. Returns (scan_id, error): a storage
+    failure never hides the scan result itself, it is reported alongside.
     """
-    st.session_state.setdefault("scan_history", []).append(
-        ui.history_record_from_result(result))
+    try:
+        scan_id = scan_history.add_scan(ui.history_record_from_result(result))
+        return scan_id, None
+    except scan_history.ScanHistoryError as exc:
+        return None, str(exc)
+
+
+def load_history_records():
+    """All stored scans (newest first) or (None, error) if unavailable."""
+    try:
+        return scan_history.list_scans(sort="Newest First"), None
+    except scan_history.ScanHistoryError as exc:
+        return None, str(exc)
 
 
 def go_to(page_key):
@@ -174,9 +188,13 @@ def go_to(page_key):
 # ---------------------------------------------------------------------------
 
 def render_dashboard(metrics, vt_configured):
-    history = st.session_state.get("scan_history", [])
+    # Dashboard counts and recent activity derive from the same persistent
+    # SQLite records as Scan History -- one source of truth, no double count.
+    history, history_error = load_history_records()
+    history = history or []
     counts = ui.aggregate_history(history)
-    empty_note = "No scans yet this session" if counts["total"] == 0 else "This session"
+    empty_note = ("No scans stored yet" if counts["total"] == 0
+                  else "Stored locally in SQLite")
 
     ui.render_stat_cards([
         ui.stat_card_html("link", "Total URLs Analyzed", ui.format_count(counts["total"]),
@@ -275,23 +293,33 @@ def render_dashboard(metrics, vt_configured):
                 unsafe_allow_html=True)
 
     st.markdown(ui.section_header_html(
-        "Recent Activity", "Latest scans in this session (not stored permanently)"),
+        "Recent Activity",
+        "Latest stored scans (query parameters masked in this preview)"),
         unsafe_allow_html=True)
-    if history:
+    if history_error:
+        st.markdown(ui.empty_state_html(
+            "Scan history storage unavailable",
+            history_error + " Dashboard scan counts are shown as zero "
+            "until storage is available again."),
+            unsafe_allow_html=True)
+    elif history:
         rows = "".join(
             '<div class="pg-recent-row">'
-            f'<span class="pg-recent-url">{html.escape(e["url"])}</span>'
+            f'<span class="pg-recent-url">'
+            f'{html.escape(ui.truncate_url(ui.mask_url_query(e["url"]), 72))}</span>'
             f'<span class="pg-recent-meta">{ui.category_badge_html(e["category"])}'
-            f' &nbsp;{html.escape(e["virustotal"])} · {html.escape(e["timestamp"])}</span>'
+            f' &nbsp;{html.escape(ui.vt_status_label(e["vt_status"]))} · '
+            f'{html.escape(ui.format_history_timestamp(e["timestamp"]))}</span>'
             "</div>"
-            for e in reversed(history[-5:])
+            for e in history[:5]
         )
         st.markdown(f'<div class="pg-panel">{rows}</div>', unsafe_allow_html=True)
     else:
         st.markdown(ui.empty_state_html(
             "No scans yet",
-            "Run your first URL scan and it will appear here. "
-            "History is kept only for this browser session."),
+            "Run your first URL scan and it will appear here. Scans are "
+            "stored locally in SQLite until you delete them from "
+            "Scan History."),
             unsafe_allow_html=True)
         st.write("")
         st.button("Open URL Scanner", type="primary", on_click=go_to, args=("scanner",))
@@ -383,7 +411,9 @@ def run_scan(url, models, primary_short, vt_enabled):
         "hybrid_status": ui.hybrid_status(ml_predictions, vt_status),
         "agreement": ui.model_agreement(ml_predictions),
     }
-    record_scan(result)
+    scan_id, history_error = record_scan(result)
+    result["scan_id"] = scan_id
+    result["history_error"] = history_error
     return result
 
 
@@ -728,6 +758,12 @@ def render_scanner(models, metrics, problems):
     # --- Results / empty state -------------------------------------------
     result = st.session_state.get("last_scan")
     if result and ui.scan_result_is_current(result, url):
+        if result.get("history_error"):
+            st.warning(
+                "This scan could not be saved to Scan History: "
+                + result["history_error"])
+        elif result.get("scan_id") is not None:
+            st.caption(f"Saved to Scan History as scan #{result['scan_id']}.")
         render_scan_result(result, metrics)
     elif result:
         st.markdown(ui.empty_state_html(
@@ -1034,28 +1070,25 @@ def render_analytics(metrics):
 
 
 # ---------------------------------------------------------------------------
-# Scan History (Phase 4): session-only records, search/filter/sort,
-# stored-report detail, clear, and CSV export. Nothing is persisted.
+# Scan History (Phase 4, full spec): persistent local SQLite records
+# (scan_history.py) with search, category / threat-status / date filters,
+# threat-priority sorting, stored-report detail, confirmed delete/clear,
+# and CSV export of the filtered records.
 # ---------------------------------------------------------------------------
 
 HISTORY_CATEGORY_OPTIONS = ["All"] + [ui.CATEGORY_LABELS[name]
                                       for name in ui.CATEGORY_ORDER]
-HISTORY_VT_OPTIONS = ["All"] + [label for label, _color
-                                in ui.VT_HISTORY_STATUSES.values()]
-
-
-def clear_history():
-    """Clear-history callback; dashboard counts derive from the same list."""
-    st.session_state["scan_history"] = []
-    st.session_state["history_detail_index"] = 0
+HISTORY_THREAT_OPTIONS = list(ui.HISTORY_THREAT_STATUS_OPTIONS)
+HISTORY_DATE_OPTIONS = list(ui.HISTORY_DATE_RANGE_OPTIONS)
 
 
 def clear_history_filters():
     st.session_state["history_search"] = ""
     st.session_state["history_category"] = "All"
-    st.session_state["history_vt_status"] = "All"
+    st.session_state["history_threat_status"] = "All"
+    st.session_state["history_date_range"] = "All Time"
     st.session_state["history_sort"] = ui.HISTORY_SORT_OPTIONS[0]
-    st.session_state["history_detail_index"] = 0
+    st.session_state["history_detail_id"] = None
 
 
 def rescan_url(url):
@@ -1067,22 +1100,29 @@ def rescan_url(url):
 
 
 def render_history_detail(entry, metrics):
-    """Stored report for one scan; never re-runs models or VirusTotal."""
+    """Stored report for one scan; never re-runs models or VirusTotal.
+
+    The full (unmasked) URL is shown here -- and only here / in CSV
+    export -- because inspecting the exact scanned address is the point
+    of the detail view.
+    """
     detail = ui.history_detail(entry)
     record = detail["record"]
+    scan_label = (f"Scan #{record['scan_id']} · "
+                  if record.get("scan_id") is not None else "")
     st.markdown(ui.section_header_html(
         "Scan report",
-        f"{record['url']} · "
+        f"{scan_label}{record['url']} · "
         f"{ui.format_history_timestamp(record['timestamp'])}"),
         unsafe_allow_html=True)
     st.button("Re-scan this URL", on_click=rescan_url,
-              args=(record["url"],))
+              args=(record["url"],), key="history_rescan")
     if detail["missing"]:
         st.caption(
             "Not recorded for this scan: "
             + ", ".join(detail["missing"])
-            + ". Older session records stored only the summary; re-scan "
-              "the URL to generate a full report.")
+            + ". Only fields stored at scan time are shown; historical "
+              "results are never recreated with current models.")
     if not detail["ml_predictions"]:
         st.markdown(
             '<div class="pg-history-list">'
@@ -1122,80 +1162,127 @@ def render_history_detail(entry, metrics):
 
 
 def render_history(metrics):
-    history = st.session_state.get("scan_history", [])
     st.markdown(
-        '<div class="pg-privacy">History is stored only in this browser '
-        "session and clears when the session ends. Submitted URLs are "
-        "never saved to disk or a database; exporting a CSV is the only "
-        "way history leaves the session, and only when you click it.</div>",
+        '<div class="pg-privacy">Scans are stored locally in SQLite '
+        "(<code>Smart_Phishing_URL_Detector/data/scan_history.db</code>, "
+        "gitignored) and remain until you delete them below. Query "
+        "parameters are masked in previews; the full URL appears only in "
+        "the detail view and in a CSV export you start. The VirusTotal "
+        "API key and raw API responses are never stored.</div>",
         unsafe_allow_html=True)
 
-    if not history:
+    history, history_error = load_history_records()
+    if history_error:
         st.markdown(ui.empty_state_html(
-            "No scans in this session yet",
-            "URLs you scan will be listed here with their predicted "
-            "category, VirusTotal result, and full stored report."),
+            "Scan history storage unavailable",
+            history_error + " Check that the data folder is writable, "
+            "then reload. No records have been fabricated to fill this page."),
             unsafe_allow_html=True)
-        st.write("")
-        st.button("Open URL Scanner", type="primary",
-                  on_click=go_to, args=("scanner",))
         return
 
     summary = ui.history_summary(history)
     ui.render_stat_cards([
-        ui.stat_card_html("link", "Total Scans", ui.format_count(summary["total"]),
-                          "This browser session", accent=ui.COLORS["accent"]),
-        ui.stat_card_html("check", "Benign", ui.format_count(summary["benign"]),
+        ui.stat_card_html("link", "Total Scans",
+                          ui.format_count(summary["total"]),
+                          "Stored scan records", accent=ui.COLORS["accent"]),
+        ui.stat_card_html("check", "Benign URLs",
+                          ui.format_count(summary["benign"]),
                           "Primary model: benign", accent=ui.COLORS["success"]),
-        ui.stat_card_html("alert", "Phishing", ui.format_count(summary["phishing"]),
-                          "Primary model: phishing", accent=ui.COLORS["danger"]),
-    ])
-    st.write("")
-    ui.render_stat_cards([
-        ui.stat_card_html("bug", "Malware", ui.format_count(summary["malware"]),
-                          "Primary model: malware",
-                          accent=ui.COLORS["accent_secondary"]),
-        ui.stat_card_html("deface", "Defacement",
-                          ui.format_count(summary["defacement"]),
-                          "Primary model: defacement", accent=ui.COLORS["warning"]),
-        ui.stat_card_html("radar", "VirusTotal Threats",
-                          ui.format_count(summary["vt_threats"]),
-                          f"Of {ui.format_count(summary['vt_checked'])} scans "
-                          "with a VirusTotal lookup result",
+        ui.stat_card_html("alert", "Threats Detected",
+                          ui.format_count(summary["threats_detected"]),
+                          "Potential-threat assessment or VirusTotal detection",
                           accent=ui.COLORS["danger"]),
+        ui.stat_card_html("radar", "Suspicious or Inconclusive Scans",
+                          ui.format_count(summary["suspicious_or_inconclusive"]),
+                          "Suspicious-activity or inconclusive assessments",
+                          accent=ui.COLORS["warning"]),
     ])
 
-    st.session_state.setdefault("history_search", "")
-    st.session_state.setdefault("history_category", "All")
-    st.session_state.setdefault("history_vt_status", "All")
-    st.session_state.setdefault("history_sort", ui.HISTORY_SORT_OPTIONS[0])
-    st.session_state.setdefault("history_detail_index", 0)
+    if not history:
+        st.write("")
+        st.markdown(ui.empty_state_html(
+            "No scans performed yet",
+            "URLs you scan will be stored here with their ML predictions, "
+            "VirusTotal result, and hybrid assessment for later investigation."),
+            unsafe_allow_html=True)
+        st.write("")
+        st.button("Open URL Scanner", type="primary",
+                  on_click=go_to, args=("scanner",), key="history_open_scanner")
+        return
+
+    for key, value in (("history_search", ""), ("history_category", "All"),
+                       ("history_threat_status", "All"),
+                       ("history_date_range", "All Time"),
+                       ("history_sort", ui.HISTORY_SORT_OPTIONS[0]),
+                       ("history_detail_id", None),
+                       ("history_confirm_delete_id", None),
+                       ("history_confirm_clear", False),
+                       ("history_notice", None)):
+        st.session_state.setdefault(key, value)
+
+    if st.session_state.get("history_notice"):
+        st.success(st.session_state.pop("history_notice"))
 
     st.markdown(ui.section_header_html(
-        "Session scans", "Search and filter this session's scan records."),
+        "Stored scans",
+        "Search, filter, and inspect previous URL scans."),
         unsafe_allow_html=True)
-    search_col, category_col, vt_col, sort_col = st.columns([2.2, 1, 1.2, 1])
+    search_col, category_col, threat_col = st.columns([2.2, 1, 1.2])
     with search_col:
         search = st.text_input(
-            "Search by URL", key="history_search",
-            placeholder="Search URLs in this session…")
+            "Search by URL, Scan ID, or predicted category",
+            key="history_search",
+            placeholder="Search stored scans…")
     with category_col:
-        category = st.selectbox("Category", HISTORY_CATEGORY_OPTIONS,
+        category = st.selectbox("Classification Category",
+                                HISTORY_CATEGORY_OPTIONS,
                                 key="history_category")
-    with vt_col:
-        vt_filter = st.selectbox("VirusTotal result", HISTORY_VT_OPTIONS,
-                                 key="history_vt_status")
+    with threat_col:
+        threat_status = st.selectbox("Threat Status",
+                                     HISTORY_THREAT_OPTIONS,
+                                     key="history_threat_status")
+    date_col, sort_col = st.columns([1.2, 1.2])
+    with date_col:
+        date_range = st.selectbox("Date Range", HISTORY_DATE_OPTIONS,
+                                  key="history_date_range")
     with sort_col:
         sort = st.selectbox("Sort", list(ui.HISTORY_SORT_OPTIONS),
                             key="history_sort")
 
-    filtered = ui.filter_history(history, search=search, category=category,
-                                 vt_status=vt_filter, sort=sort)
+    custom_start = custom_end = None
+    if date_range == "Custom Range":
+        start_col, end_col = st.columns(2)
+        with start_col:
+            custom_start = st.date_input(
+                "Start date", value=date.today() - timedelta(days=7),
+                key="history_custom_start")
+        with end_col:
+            custom_end = st.date_input(
+                "End date", value=date.today(), key="history_custom_end")
+    date_from, date_to, date_error = scan_history.date_range_bounds(
+        date_range, custom_start=custom_start, custom_end=custom_end)
+    if date_error:
+        st.markdown(ui.empty_state_html("Invalid date range", date_error),
+                    unsafe_allow_html=True)
+        return
+
+    try:
+        filtered = scan_history.list_scans(
+            search=search, category=category, threat_status=threat_status,
+            date_from=date_from, date_to=date_to, sort=sort)
+    except (scan_history.ScanHistoryError, ValueError) as exc:
+        st.markdown(ui.empty_state_html(
+            "Scan history could not be loaded", str(exc)),
+            unsafe_allow_html=True)
+        return
+    filtered = [ui.normalize_history_entry(entry) for entry in filtered]
+
     filters_active = bool(search.strip()) or category != "All" \
-        or vt_filter != "All" or sort != ui.HISTORY_SORT_OPTIONS[0]
+        or threat_status != "All" or date_range != "All Time" \
+        or sort != ui.HISTORY_SORT_OPTIONS[0]
     st.markdown(
         f'<div class="pg-history-count">Showing {len(filtered)} of '
-        f'{len(history)} scans this session.</div>',
+        f'{len(history)} stored scans.</div>',
         unsafe_allow_html=True)
 
     action_a, action_b, action_c = st.columns([1, 1, 2])
@@ -1204,42 +1291,104 @@ def render_history(metrics):
             "Export CSV", data=ui.history_csv(filtered),
             file_name="phishguard-scan-history.csv", mime="text/csv",
             disabled=not filtered, use_container_width=True,
-            help="Downloads the currently filtered history. "
-                 "The file is generated in your browser session only.")
+            help="Downloads only the records matching the current filters. "
+                 "Full URLs are included; no API secrets are exported.")
     with action_b:
-        st.button("Clear history", on_click=clear_history,
-                  use_container_width=True)
+        if st.button("Clear history", use_container_width=True,
+                     key="history_clear"):
+            st.session_state["history_confirm_clear"] = True
     with action_c:
         if filters_active:
-            st.button("Clear filters", on_click=clear_history_filters)
+            st.button("Clear filters", on_click=clear_history_filters,
+                      key="history_clear_filters")
+
+    if st.session_state.get("history_confirm_clear"):
+        st.warning(
+            f"Delete all {len(history)} stored scan record(s)? "
+            "This cannot be undone.")
+        confirm_col, cancel_col = st.columns(2)
+        with confirm_col:
+            if st.button("Yes, delete all history", type="primary",
+                         use_container_width=True, key="history_clear_yes"):
+                try:
+                    removed = scan_history.clear_history()
+                    st.session_state["history_notice"] = (
+                        f"Cleared scan history: {removed} record(s) deleted.")
+                except scan_history.ScanHistoryError as exc:
+                    st.session_state["history_notice"] = (
+                        f"Clear history failed: {exc}")
+                st.session_state["history_confirm_clear"] = False
+                st.session_state["history_detail_id"] = None
+                st.rerun()
+        with cancel_col:
+            if st.button("Cancel", use_container_width=True,
+                         key="history_clear_cancel"):
+                st.session_state["history_confirm_clear"] = False
+                st.rerun()
 
     if not filtered:
-        st.markdown(ui.empty_state_html(
-            "No scans match the current search and filters",
-            "Try a different search term, or clear the filters to see "
-            "every scan from this session."),
-            unsafe_allow_html=True)
+        if search.strip():
+            title = "No search results"
+            message = ("No stored scan matches that search. Try a URL "
+                       "fragment, a scan ID, or a category name.")
+        else:
+            title = "No records match the selected filters"
+            message = ("Try widening the category, threat-status, or date "
+                       "filters, or clear them to see every stored scan.")
+        st.markdown(ui.empty_state_html(title, message),
+                    unsafe_allow_html=True)
         return
 
-    st.markdown(
-        '<div class="pg-history-list">'
-        + "".join(ui.history_row_html(entry) for entry in filtered)
-        + "</div>",
-        unsafe_allow_html=True)
+    st.markdown(ui.history_table_html(filtered), unsafe_allow_html=True)
 
-    if st.session_state["history_detail_index"] >= len(filtered):
-        st.session_state["history_detail_index"] = 0
-    selected = st.selectbox(
-        "View detailed report",
-        options=list(range(len(filtered))),
-        key="history_detail_index",
-        format_func=lambda index: (
-            f"{ui.format_history_timestamp(filtered[index]['timestamp'])} — "
-            f"{ui.truncate_url(filtered[index]['url'], 72)} "
-            f"({filtered[index]['category_label']})"),
+    ids = [entry["scan_id"] for entry in filtered]
+    if st.session_state.get("history_detail_id") not in ids:
+        st.session_state["history_detail_id"] = ids[0]
+    by_id = {entry["scan_id"]: entry for entry in filtered}
+    selected_id = st.selectbox(
+        "Action — inspect scan",
+        options=ids,
+        key="history_detail_id",
+        format_func=lambda scan_id: (
+            f"#{scan_id} — "
+            f"{ui.format_history_timestamp(by_id[scan_id]['timestamp'])} — "
+            f"{ui.truncate_url(by_id[scan_id]['masked_url'], 72)} "
+            f"({by_id[scan_id]['category_label']})"),
     )
-    render_history_detail(filtered[selected], metrics)
+    selected = by_id[selected_id]
+    render_history_detail(selected, metrics)
 
+    st.markdown(ui.section_header_html(
+        "Manage this record",
+        "Deletion is permanent and only affects the local database."),
+        unsafe_allow_html=True)
+    if st.session_state.get("history_confirm_delete_id") == selected_id:
+        st.warning(f"Delete scan #{selected_id} permanently?")
+        confirm_col, cancel_col = st.columns(2)
+        with confirm_col:
+            if st.button("Yes, delete this scan", type="primary",
+                         use_container_width=True, key="history_delete_yes"):
+                try:
+                    removed = scan_history.delete_scan(selected_id)
+                    st.session_state["history_notice"] = (
+                        f"Scan #{selected_id} deleted."
+                        if removed else
+                        f"Scan #{selected_id} was already gone; "
+                        "nothing was deleted.")
+                except scan_history.ScanHistoryError as exc:
+                    st.session_state["history_notice"] = (
+                        f"Delete failed: {exc}")
+                st.session_state["history_confirm_delete_id"] = None
+                st.session_state["history_detail_id"] = None
+                st.rerun()
+        with cancel_col:
+            if st.button("Cancel", use_container_width=True,
+                         key="history_delete_cancel"):
+                st.session_state["history_confirm_delete_id"] = None
+                st.rerun()
+    elif st.button(f"Delete scan #{selected_id}", key="history_delete"):
+        st.session_state["history_confirm_delete_id"] = selected_id
+        st.rerun()
 
 
 def render_about(metrics):
@@ -1383,7 +1532,6 @@ ui.inject_css()
 models, metrics, problems = load_artifacts()
 vt_configured = get_virustotal_api_key() is not None
 st.session_state.setdefault("page", "dashboard")
-st.session_state.setdefault("scan_history", [])
 active_page = st.session_state["page"]
 
 model_summary = (
