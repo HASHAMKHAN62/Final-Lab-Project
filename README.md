@@ -60,28 +60,26 @@ Dataset source: https://www.kaggle.com/datasets/sid321axn/malicious-urls-dataset
 (`malicious_phish.csv`, 651,191 original records; 641,119 after
 cleaning — see the About page for the full breakdown).
 
-All buttons (sidebar navigation, scanner, history actions, CSV export)
-use a pill-shaped slide-reveal hover style adapted in Python from
-Uiverse.io by doniaskima (happy-turtle-32, MIT License) —
-https://uiverse.io/doniaskima/happy-turtle-32 — scoped to Streamlit's
-real button elements in `ui.py` (`button_css()`), with no separate
-CSS/HTML files.
-
-Primary actions additionally use the original design as a reusable
-Streamlit custom component
+Every button in the app is the animated Uiverse component
 (`Smart_Phishing_URL_Detector/components/uiverse_button.py`, frontend in
 `components/uiverse_button_frontend/index.html` — a single static file,
-no build step or CDN): the black/white pill with the letter-by-letter
-hover animation. It is used for **SCAN URL** (URL Scanner),
-**OPEN URL SCANNER** (Dashboard and Scan History empty states),
-**CLEAR FILTERS** and **RE-SCAN THIS URL** (Scan History). Model
-Analytics and About Project have no existing primary action button, so
-none was invented there. CSV export stays a real `st.download_button`
-and destructive delete/clear actions keep their red confirmation
-buttons. The frontend sends a unique click identifier through
-Streamlit's component protocol (`setComponentValue`); the Python wrapper
-compares it with the last value seen for that button's key and returns
-`True` exactly once per click, mirroring `st.button` semantics:
+no build step or CDN): sidebar navigation (active page in the
+red-orange "primary" variant), **SCAN URL**, **CLEAR** and the sample
+examples (URL Scanner), **OPEN URL SCANNER** (Dashboard and Scan
+History empty states), **CLEAR FILTERS**, **RE-SCAN THIS URL**, and the
+history delete/clear actions in the red "danger" variant with their
+confirmations. The design is Uiverse.io by doniaskima
+(happy-turtle-32, MIT License) —
+https://uiverse.io/doniaskima/happy-turtle-32 — the black/white pill
+with the letter-by-letter hover animation. The one exception is CSV
+export, which stays a real `st.download_button` (a component click
+cannot deliver a file) with the matching pill styling from `ui.py`.
+Model Analytics and About Project have no existing primary action
+button, so none was invented there. The frontend sends a unique click
+identifier through Streamlit's component protocol
+(`setComponentValue`); the Python wrapper compares it with the last
+value seen for that button's key and returns `True` exactly once per
+click, mirroring `st.button` semantics:
 
 ```python
 from components.uiverse_button import uiverse_button

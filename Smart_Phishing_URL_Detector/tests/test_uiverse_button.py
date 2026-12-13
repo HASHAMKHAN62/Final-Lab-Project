@@ -39,6 +39,11 @@ class TestClickOnceLogic(unittest.TestCase):
         self.assertTrue(
             _is_new_click("1-1700000002000", "3-1700000000000"))
 
+    def test_unknown_variant_rejected(self):
+        from components.uiverse_button import uiverse_button
+        with self.assertRaises(ValueError):
+            uiverse_button("SCAN URL", key="some_key", variant="neon")
+
     def test_missing_key_and_label_rejected(self):
         from components.uiverse_button import uiverse_button
         with self.assertRaises(ValueError):
@@ -128,12 +133,46 @@ class TestAppIntegration(unittest.TestCase):
             self.assertIn(f'key="{key}"', self.app)
 
     def test_download_and_destructive_actions_preserved(self):
-        # CSV export stays a real download button; destructive actions keep
-        # their red primary Streamlit buttons with confirmation.
+        # CSV export stays a real download button (a component click
+        # cannot deliver a file); destructive actions use the animated
+        # component's danger variant with the same confirmations.
         self.assertIn("st.download_button(", self.app)
-        self.assertIn('"Clear history", type="primary"', self.app)
-        self.assertIn('"Yes, delete all history", type="primary"', self.app)
-        self.assertIn('"Yes, delete this scan", type="primary"', self.app)
+        self.assertIn('"CLEAR HISTORY"', self.app)
+        self.assertIn('"YES, DELETE ALL HISTORY"', self.app)
+        self.assertIn('"YES, DELETE THIS SCAN"', self.app)
+        self.assertGreaterEqual(self.app.count('variant="danger"'), 4)
+
+    def test_every_button_is_the_animated_component(self):
+        # No plain st.button remains in app or ui (sidebar nav included);
+        # the CSV download button is the only exception.
+        ui = (APP_DIR / "ui.py").read_text(encoding="utf-8")
+        for source in (self.app, ui):
+            self.assertNotIn("st.button(", source)
+            self.assertNotIn("column.button(", source)
+        self.assertIn('key=f"nav_{page_key}"', ui)
+        self.assertIn('variant="primary" if page_key == active_page', ui)
+        for key in ("scanner_clear", "history_clear", "history_clear_yes",
+                    "history_clear_cancel", "history_delete_yes",
+                    "history_delete_cancel"):
+            self.assertIn(f'key="{key}"', self.app)
+        self.assertIn('key=f"history_delete_{selected_id}"', self.app)
+        self.assertIn("scanner_sample_", self.app)
+
+    def test_static_component_keys_unique(self):
+        import re
+        ui = (APP_DIR / "ui.py").read_text(encoding="utf-8")
+        keys = re.findall(r'uiverse_button\([^)]*?key="([^"]+)"',
+                          self.app + ui, flags=re.S)
+        self.assertEqual(len(keys), len(set(keys)), keys)
+
+    def test_variant_frontend_classes(self):
+        for cls in ("phg-btn-53--primary", "phg-btn-53--danger",
+                    "#ff321f", "#ef4444"):
+            self.assertIn(cls, FRONTEND_HTML)
+        self.assertIn("args.variant", FRONTEND_HTML)
+        self.assertIn('variant=variant', COMPONENT_PY)
+        self.assertIn('VARIANTS = ("default", "primary", "danger")',
+                      COMPONENT_PY)
 
 
 if __name__ == "__main__":

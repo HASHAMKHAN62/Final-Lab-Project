@@ -36,6 +36,12 @@ _component = components.declare_component(
     "phg_uiverse_button", path=str(_FRONTEND_DIR)
 )
 
+# Visual variants: "default" is the original black/white design,
+# "primary" is the PHISHGUARD red-orange (active navigation / primary
+# actions), "danger" is the destructive-action red (delete / clear
+# confirmations).  All keep the same letter-by-letter animation.
+VARIANTS = ("default", "primary", "danger")
+
 
 def _is_new_click(current, last_seen):
     """Return True only for a fresh click value.
@@ -49,7 +55,7 @@ def _is_new_click(current, last_seen):
     return current != last_seen
 
 
-def uiverse_button(label, key, disabled=False, *, height=56):
+def uiverse_button(label, key, disabled=False, *, height=56, variant="default"):
     """Render the animated button and return True exactly once per click.
 
     Parameters
@@ -66,16 +72,25 @@ def uiverse_button(label, key, disabled=False, *, height=56):
     height:
         Component frame height in pixels (button fills it minus a small
         margin so the hover animation is never clipped).
+    variant:
+        "default" (original black/white), "primary" (PHISHGUARD
+        red-orange, e.g. the active sidebar page), or "danger"
+        (destructive confirmations).  Unknown values raise ValueError.
     """
     if not key or not str(key).strip():
         raise ValueError("uiverse_button requires a unique non-empty key")
     if label is None or not str(label).strip():
         raise ValueError("uiverse_button requires a non-empty label")
+    if variant not in VARIANTS:
+        raise ValueError(
+            f"uiverse_button variant must be one of {VARIANTS}, "
+            f"got {variant!r}")
     height = max(int(height), 44)
 
     value = _component(
         label=str(label),
         disabled=bool(disabled),
+        variant=variant,
         height=height,
         key=key,
         default=0,
