@@ -1,3 +1,9 @@
+# PHISHGUARD AI runtime dependencies (Python 3.10+ recommended).
+# Versions are intentionally unpinned: the project was developed against
+# current releases and no verified pin set exists yet. After a successful
+# local install + retrain + run, record `pip freeze` output here as pins
+# (see QA_REPORT.md). Model artifacts are sensitive to scikit-learn /
+# joblib versions, so retrain after upgrading those.
 numpy
 pandas
 scikit-learn

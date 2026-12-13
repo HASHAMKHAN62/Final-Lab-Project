@@ -12,3 +12,11 @@ Smart_Phishing_URL_Detector/models/*.joblib
 Smart_Phishing_URL_Detector/data/scan_history.db
 **/data/scan_history.db
 *.db-journal
+*.db-wal
+*.db-shm
+Smart_Phishing_URL_Detector/data/scan_history.db-*
+
+# Local environments / credentials - never commit
+.venv/
+venv/
+.env
