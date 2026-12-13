@@ -88,7 +88,10 @@ PAGE_TITLES = {
     "history": ("SCAN HISTORY",
                 "Review previous URL scans, investigate detection results, "
                 "and track threat intelligence activity."),
-    "about": ("About Project", "Methodology, dataset, architecture, and limitations"),
+    "about": ("ABOUT PHISHGUARD AI",
+              "Understanding our intelligent URL detection system, "
+              "machine learning methodology, and threat intelligence "
+              "architecture."),
 }
 
 # Minimal Lucide-style stroke icons (24x24, stroke=currentColor), drawn
@@ -1596,15 +1599,38 @@ def history_table_html(history):
 # honest "not available" values instead of invented numbers.
 # ---------------------------------------------------------------------------
 
+PROJECT_TITLE = "Smart Phishing URL Detection and Threat Intelligence"
+PROJECT_TYPE = "Artificial Intelligence Project"
+UNIVERSITY = "COMSATS University Islamabad, Abbottabad Campus"
+INSTRUCTOR = "Areej Bashir Khan"
+PROJECT_TEAM = ["Hasham Khan", "Noor Ullah", "Sameer Ali Khan"]
+DATASET_SOURCE_URL = (
+    "https://www.kaggle.com/datasets/sid321axn/malicious-urls-dataset")
+
+ABOUT_PROJECT_PARAGRAPHS = [
+    "Malicious URLs are a common route to credential theft, fraud, "
+    "defaced websites, and malware downloads. A link can look "
+    "convincing while leading somewhere harmful, so identifying "
+    "suspicious URLs before opening them matters.",
+    "PHISHGUARD AI uses machine learning to classify a URL from its "
+    "lexical structure -- patterns in the address itself -- without "
+    "visiting the page. Two models classify each URL as Benign, "
+    "Defacement, Phishing, or Malware and report class probabilities.",
+    "External threat intelligence adds a second opinion: a VirusTotal "
+    "lookup reports how many security vendors already flag the URL. "
+    "PHISHGUARD AI combines both signals in a hybrid assessment that "
+    "shows each result separately and flags disagreements, rather "
+    "than hiding them behind a single invented score. It is a "
+    "screening aid, not a guarantee that any website is safe.",
+]
+
 CATEGORY_DEFINITIONS = {
-    "benign": "Legitimate, everyday web addresses with no strong "
-              "malicious pattern in the URL itself.",
-    "defacement": "Pages whose content was altered by an attacker, "
-                  "often to display a message or propaganda.",
-    "phishing": "Fraudulent pages that imitate trusted services to "
-                "steal credentials, payment details, or personal data.",
-    "malware": "Addresses that distribute malicious software, such as "
-               "drive-by downloads or trojan payloads.",
+    "benign": "URLs classified as legitimate or non-malicious by the "
+              "trained dataset model.",
+    "defacement": "URLs associated with defaced websites.",
+    "phishing": "URLs associated with fraudulent attempts to obtain "
+                "sensitive information.",
+    "malware": "URLs associated with malicious software distribution.",
 }
 
 CATEGORY_ICONS = {
@@ -1615,41 +1641,86 @@ CATEGORY_ICONS = {
 }
 
 PROJECT_OBJECTIVES = [
-    ("shield", "Detect without visiting",
-     "Classify suspicious URLs from their lexical structure alone, so a "
-     "dangerous link never has to be opened to be assessed."),
-    ("analytics", "Compare two ML approaches",
-     "Benchmark a Logistic Regression baseline against a Random Forest "
-     "on the same held-out test set with identical features."),
-    ("radar", "External second opinion",
+    ("shield", "Detect suspicious and malicious URLs",
+     "Assess a URL from its lexical structure alone, so a dangerous "
+     "link never has to be opened to be screened."),
+    ("analytics", "Classify into four categories",
+     "Label every scanned URL Benign, Defacement, Phishing, or "
+     "Malware, with class probabilities."),
+    ("analytics", "Compare two machine learning models",
+     "Benchmark a Logistic Regression baseline against a Random "
+     "Forest on the same held-out test set with identical features."),
+    ("radar", "Enrich detection with VirusTotal",
      "Cross-check local predictions against VirusTotal vendor "
      "intelligence, shown separately and never merged into an ML label."),
-    ("scanner", "Explainable hybrid verdict",
+    ("check", "Understandable threat assessments",
      "Present both signals with probabilities and vendor counts, and "
      "flag disagreements instead of hiding them."),
-    ("check", "Safe educational screening",
-     "Give students and users a fast, honest screening signal with "
-     "clear limitations — not a replacement for browsing security."),
+    ("history", "Maintain scan records",
+     "Store scans in local SQLite history so previous results can be "
+     "searched, filtered, inspected, exported, or deleted later."),
 ]
 
+# (icon, title, text, layer) -- mirrors the real code path in app.py:
+# features.py -> both models -> threat_intel.py -> hybrid_detector.py
+# -> scan_history.py. No other external provider is integrated.
 ARCHITECTURE_STEPS = [
-    ("link", "URL input", "User pastes a URL or picks a sample; "
-     "the address is never visited or downloaded."),
-    ("check", "Validation", "Only http/https URLs and bare domains "
-     "are accepted; malformed input is rejected with an explanation."),
-    ("scanner", "Lexical features", "11 features are extracted from "
-     "the canonicalised URL string (features.py)."),
-    ("analytics", "ML classification", "Random Forest (primary) and "
-     "Logistic Regression (baseline) predict one of four categories "
-     "with class probabilities."),
+    ("link", "URL submission", "User pastes a URL or picks a sample; "
+     "the address is never visited or downloaded.", "Frontend"),
+    ("check", "URL validation", "Only http/https URLs and bare domains "
+     "are accepted; malformed input is rejected (features.py).",
+     "Frontend"),
+    ("scanner", "Feature extraction", "11 lexical features are "
+     "extracted from the canonicalised URL string (features.py).",
+     "Local ML"),
+    ("analytics", "Logistic Regression", "Baseline model predicts one "
+     "of four categories with class probabilities.", "Local ML"),
+    ("analytics", "Random Forest", "Primary model predicts one of "
+     "four categories with class probabilities.", "Local ML"),
     ("radar", "VirusTotal lookup", "An existing VirusTotal report is "
-     "looked up (API v3, lookup only, cached for one hour)."),
+     "looked up (API v3, lookup only, cached for one hour).",
+     "External service"),
     ("shield", "Hybrid assessment", "Both signals are combined into "
      "an explained verdict; conflicts are flagged, unknown is never "
-     "labelled safe."),
-    ("history", "Report & history", "The full report is shown and "
-     "stored in persistent local SQLite scan history with search, "
-     "filters, and CSV export."),
+     "labelled safe (hybrid_detector.py).", "Hybrid assessment"),
+    ("check", "Results display", "ML cards, vendor counts, and the "
+     "hybrid assessment are shown separately.", "Frontend"),
+    ("history", "Scan history storage", "The completed scan is stored "
+     "in persistent local SQLite history (scan_history.py).",
+     "Persistent storage"),
+]
+
+ARCHITECTURE_LAYERS = [
+    ("Local machine learning", "features.py plus Logistic Regression "
+     "and Random Forest running entirely on this machine."),
+    ("External VirusTotal service", "threat_intel.py queries an "
+     "existing VirusTotal API v3 report; no URL is submitted or visited."),
+    ("Hybrid assessment", "hybrid_detector.py explains how the two "
+     "signals relate and flags conflicts."),
+    ("Frontend presentation", "app.py and ui.py render the Streamlit "
+     "dashboard, scanner, analytics, history, and about pages."),
+    ("Persistent storage", "scan_history.py stores completed scans in "
+     "local SQLite until the user deletes them."),
+]
+
+WORKFLOW_STEPS = [
+    ("Step 1: URL Submission", "The user pastes a URL or chooses a "
+     "sample. The app never visits or downloads the address."),
+    ("Step 2: URL Validation", "Malformed input and unsupported "
+     "schemes are rejected with an explanation instead of a prediction."),
+    ("Step 3: Feature Extraction", "11 lexical features are counted "
+     "from the canonicalised URL string."),
+    ("Step 4: Machine Learning Classification", "Logistic Regression "
+     "and Random Forest each predict Benign, Defacement, Phishing, or "
+     "Malware with probabilities."),
+    ("Step 5: VirusTotal Lookup", "An existing VirusTotal report is "
+     "looked up when the external check is enabled and configured."),
+    ("Step 6: Hybrid Threat Assessment", "Local and external evidence "
+     "are combined into an explained assessment with conflicts flagged."),
+    ("Step 7: Results Presentation", "Both model results, vendor "
+     "counts, and the hybrid assessment are displayed separately."),
+    ("Step 8: Scan History Storage", "The completed scan is saved to "
+     "local SQLite history for later investigation."),
 ]
 
 MODULE_MAP = [
@@ -1670,38 +1741,53 @@ MODULE_MAP = [
 ]
 
 TECH_STACK = [
-    ("Python", "Application and ML code"),
-    ("Streamlit", "Interactive web interface"),
-    ("scikit-learn", "Logistic Regression & Random Forest"),
-    ("Pandas", "Dataset handling"),
-    ("NumPy", "Numerical arrays"),
-    ("Matplotlib", "Evaluation charts"),
-    ("Seaborn", "Training plots"),
+    ("Python", "Main programming language"),
+    ("Streamlit", "User interface"),
+    ("scikit-learn", "Machine learning models"),
+    ("Pandas", "Data processing"),
+    ("NumPy", "Data processing"),
+    ("Matplotlib", "Data visualization"),
+    ("Seaborn", "Data visualization"),
     ("Joblib", "Model persistence"),
-    ("Requests", "VirusTotal HTTP calls"),
-    ("VirusTotal API v3", "External threat intelligence"),
+    ("Requests", "HTTP client for the VirusTotal API calls"),
+    ("VirusTotal API", "External threat intelligence (API v3)"),
 ]
 
 LIMITATIONS = [
-    "Lexical features only: no page content, WHOIS/domain age, DNS, "
-    "or TLS inspection, so shortened or dynamically generated URLs "
-    "may evade detection.",
-    "Predictions are probabilistic. A benign verdict is a screening "
-    "result, not a guarantee of safety.",
-    "Dataset label noise and class imbalance (benign URLs dominate) "
-    "affect performance, especially for the Logistic Regression "
+    "Machine learning predictions depend on training data quality: "
+    "dataset label noise and class imbalance (benign URLs dominate) "
+    "affect performance, especially the Logistic Regression "
     "baseline's phishing recall.",
+    "URL lexical features cannot identify every malicious website: "
+    "there is no page-content, WHOIS/domain-age, DNS, or TLS "
+    "inspection, so shortened or dynamically generated URLs may "
+    "evade detection.",
+    "VirusTotal results depend on its available intelligence and API "
+    "limits (including free-tier rate limits).",
+    "New or previously unseen malicious URLs may not appear in "
+    "external databases: no VirusTotal report means unknown, not "
+    "safe, and an unavailable API result is different from a clean "
+    "result.",
+    "The hybrid assessment is not a guarantee of website safety. "
+    "Predictions are probabilistic and educational -- never use them "
+    "as the sole protection against fraud, malware, or credential "
+    "theft.",
     "The random stratified split can place same-domain URL variants "
     "in both train and test sets, so held-out accuracy may be "
-    "somewhat optimistic; a domain-group split is future work.",
-    "VirusTotal only knows URLs vendors have already analysed: no "
-    "report means unknown, not safe, and an API failure or rate "
-    "limit never counts as benign.",
+    "somewhat optimistic.",
     "Scan history is stored locally in SQLite until you delete it; "
     "submitted URLs can be sensitive, so previews mask query "
     "parameters and deletion is always available.",
-    "Educational use only — never use this as the sole protection "
-    "against fraud, malware, or credential theft.",
+]
+
+# Proposed only -- none of these is implemented in the current project.
+FUTURE_IMPROVEMENTS = [
+    "More advanced URL feature extraction.",
+    "Character-level URL analysis.",
+    "Additional threat intelligence providers.",
+    "Improved model tuning and evaluation (including a domain-group "
+    "split).",
+    "Expanded dataset coverage.",
 ]
 
 
@@ -1781,12 +1867,14 @@ def category_cards_data(metrics):
 
 _MODEL_DESCRIPTIONS = {
     "Random Forest": (
-        "Primary model. An ensemble of 100 decision trees "
-        "(random_state=42) that captures non-linear interactions "
-        "between lexical features; the scanner default when available."
+        "Primary model. Classifies URLs using an ensemble of decision "
+        "trees (100 trees, random_state=42, as configured in "
+        "train_models.py), capturing non-linear interactions between "
+        "lexical features; the scanner default when available."
     ),
     "Logistic Regression": (
-        "Baseline model. A linear classifier behind a StandardScaler "
+        "Baseline model. Classifies URL feature patterns into the four "
+        "categories with a linear model behind a StandardScaler "
         "pipeline. Kept for comparison: it misses most phishing URLs, "
         "which is exactly why it is never the default."
     ),
@@ -1821,10 +1909,18 @@ def dataset_facts(metrics):
     def count(value):
         return format_count(value) if value is not None else "Not available"
     facts = [
-        ("Source file", "malicious_phish.csv (Kaggle malicious URLs dataset)"),
-        ("Original records", count(stats["original_size"])),
-        ("After cleaning", count(stats["dataset_size"])),
+        ("Dataset source", DATASET_SOURCE_URL),
+        ("Source file", "malicious_phish.csv"),
+        ("Original dataset records", count(stats["original_size"])),
+        ("Processed records (after cleaning)",
+         count(stats["dataset_size"])),
         ("Duplicate URLs removed", count(stats["duplicates_removed"])),
+        ("Dataset columns", "2 (url, type) -- the original dataset "
+         "columns, not the model inputs"),
+        ("Extracted ML features", "11 lexical features derived from "
+         "each URL by features.py"),
+        ("Classification categories",
+         "Benign, Defacement, Phishing, Malware"),
         ("Training samples", count(stats["training_size"])),
         ("Held-out test samples", count(stats["test_size"])),
         ("Split", "Stratified 80/20, zero train/test URL overlap"),
@@ -1881,7 +1977,11 @@ def hero_html(stats):
         + shield_logo_svg(58)
         + "<div>"
         + f'<div class="pg-hero-name">PHISHGUARD <span>AI</span></div>'
-        + f'<div class="pg-hero-sub">{html.escape(APP_SUBTITLE)}</div>'
+        + f'<div class="pg-hero-sub">{html.escape(PROJECT_TITLE)}</div>'
+        + '<div class="pg-chip-row" style="margin:8px 0 0">'
+        + f'<span class="pg-chip">{html.escape(PROJECT_TYPE)}</span>'
+        + '<span class="pg-chip">Hybrid detection architecture</span>'
+        + "</div>"
         + "</div></div>"
         '<p class="pg-hero-text">A hybrid detection platform built for '
         "the AI Lab at COMSATS University Islamabad, Abbottabad Campus. "
@@ -1961,17 +2061,79 @@ def feature_chips_html():
 
 def architecture_html(steps=None):
     parts = []
-    for index, (icon, title, text) in enumerate(steps or ARCHITECTURE_STEPS):
+    for index, step in enumerate(steps or ARCHITECTURE_STEPS):
+        icon, title, text = step[0], step[1], step[2]
+        layer = step[3] if len(step) > 3 else ""
         if index:
-            parts.append('<div class="pg-arch-arrow" aria-hidden="true">→</div>')
+            parts.append('<div class="pg-arch-arrow" aria-hidden="true">\u2192</div>')
+        layer_html = (
+            f'<div class="pg-about-card-meta">{html.escape(layer)}</div>'
+            if layer else "")
         parts.append(
             '<div class="pg-arch-step">'
             f'<div class="pg-stat-icon">{icon_svg(icon, size=20, color=COLORS["accent"])}</div>'
             f'<div class="pg-arch-title">{html.escape(title)}</div>'
             f'<div class="pg-arch-text">{html.escape(text)}</div>'
+            f"{layer_html}"
             "</div>"
         )
     return f'<div class="pg-arch">{"".join(parts)}</div>'
+
+
+def architecture_layers_html(layers=None):
+    cards = "".join(
+        _info_card_html("shield", title, text)
+        for title, text in (layers or ARCHITECTURE_LAYERS)
+    )
+    return f'<div class="pg-about-grid">{cards}</div>'
+
+
+def about_overview_html(paragraphs=None):
+    body = "".join(
+        f"<p>{html.escape(str(text))}</p>"
+        for text in (paragraphs or ABOUT_PROJECT_PARAGRAPHS))
+    return f'<div class="pg-panel pg-insights">{body}</div>'
+
+
+def workflow_html(steps=None):
+    cards = "".join(
+        _info_card_html("check", title, text)
+        for title, text in (steps or WORKFLOW_STEPS))
+    return f'<div class="pg-about-grid">{cards}</div>'
+
+
+def member_initials(name):
+    parts = [part for part in str(name).split() if part]
+    return "".join(part[0].upper() for part in parts[:2]) or "?"
+
+
+def project_team_html(members=None, instructor=None, university=None):
+    """Team cards (initials only) plus instructor/university cards."""
+    members = PROJECT_TEAM if members is None else members
+    instructor = INSTRUCTOR if instructor is None else instructor
+    university = UNIVERSITY if university is None else university
+    parts = []
+    for member in members or []:
+        name = member.get("name", "") if isinstance(member, dict) else str(member)
+        parts.append(
+            '<div class="pg-card pg-about-card pg-member">'
+            f'<div class="pg-member-avatar">{html.escape(member_initials(name))}</div>'
+            f'<div class="pg-about-card-title">{html.escape(str(name))}</div>'
+            '<div class="pg-about-card-text">Group member</div>'
+            "</div>")
+    parts.append(
+        '<div class="pg-card pg-about-card pg-member">'
+        f'<div class="pg-member-avatar">{html.escape(member_initials(instructor))}</div>'
+        f'<div class="pg-about-card-title">{html.escape(str(instructor))}</div>'
+        '<div class="pg-about-card-text">Instructor</div>'
+        "</div>")
+    parts.append(
+        '<div class="pg-card pg-about-card pg-member">'
+        f'<div class="pg-stat-icon">{icon_svg("shield", size=20, color=COLORS["accent"])}</div>'
+        f'<div class="pg-about-card-title">{html.escape(str(university))}</div>'
+        '<div class="pg-about-card-text">University</div>'
+        "</div>")
+    return f'<div class="pg-about-grid">{"".join(parts)}</div>'
 
 
 def module_map_html(modules=None):
@@ -1990,10 +2152,17 @@ def module_map_html(modules=None):
 
 
 def dataset_facts_html(facts):
+    def cell(value):
+        text = str(value)
+        if text == DATASET_SOURCE_URL:
+            return (f'<a href="{html.escape(text, quote=True)}" '
+                    f'target="_blank" rel="noopener noreferrer">'
+                    f"{html.escape(text)}</a>")
+        return html.escape(text)
     rows = "".join(
         "<tr>"
         f'<td class="pg-table-label">{html.escape(str(label))}</td>'
-        f"<td>{html.escape(str(value))}</td>"
+        f"<td>{cell(value)}</td>"
         "</tr>"
         for label, value in (facts or [])
     )
@@ -2013,7 +2182,11 @@ def tech_stack_html(stack=None):
 
 
 def group_members_html(members):
-    """Member cards from a list of {name, role} dicts (escaped)."""
+    """Member cards from names or {name, role} dicts (escaped).
+
+    Initials avatars only -- no invented photos, bios, or titles.
+    Empty roles are omitted rather than shown as placeholders.
+    """
     parts = []
     for member in members or []:
         if isinstance(member, dict):
@@ -2021,11 +2194,14 @@ def group_members_html(members):
             role = member.get("role", "")
         else:
             name, role = str(member), ""
+        role_html = (
+            f'<div class="pg-about-card-text">{html.escape(str(role))}</div>'
+            if role and str(role).strip() not in ("-", "\u2014") else "")
         parts.append(
             '<div class="pg-card pg-about-card pg-member">'
-            f'<div class="pg-stat-icon">{icon_svg("shield", size=20, color=COLORS["accent"])}</div>'
+            f'<div class="pg-member-avatar">{html.escape(member_initials(name))}</div>'
             f'<div class="pg-about-card-title">{html.escape(str(name))}</div>'
-            f'<div class="pg-about-card-text">{html.escape(str(role))}</div>'
+            f"{role_html}"
             "</div>"
         )
     if not parts:
@@ -2041,6 +2217,19 @@ def limitations_html(items=None):
         for item in (items or LIMITATIONS)
     )
     return f'<div class="pg-panel pg-insights"><ul>{bullets}</ul></div>'
+
+
+def future_improvements_html(items=None):
+    """Proposed improvements, explicitly labelled not yet implemented."""
+    bullets = "".join(
+        f"<li>{html.escape(str(item))}</li>"
+        for item in (items or FUTURE_IMPROVEMENTS)
+    )
+    return (
+        '<div class="pg-panel pg-insights">'
+        "<p><strong>Future improvements (proposed, not yet "
+        "implemented):</strong></p>"
+        f"<ul>{bullets}</ul></div>")
 
 
 
@@ -2303,6 +2492,10 @@ def global_css():
     margin-bottom: 5px; }}
   .pg-arch-text {{ font-size: .82rem; color: {c["text_secondary"]}; line-height: 1.55; }}
   .pg-member {{ text-align: left; }}
+  .pg-member-avatar {{ width: 44px; height: 44px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: {c["card"]}; border: 1px solid {c["accent"]};
+    color: {c["accent"]}; font-weight: 800; margin-bottom: 10px; }}
   @media (max-width: 760px) {{
     .pg-topbar-title {{ font-size: 1.2rem; }}
     .pg-stat-value {{ font-size: 1.55rem; }}

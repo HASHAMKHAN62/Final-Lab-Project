@@ -1,9 +1,9 @@
-"""Phase 5 About Project helper tests (stdlib unittest, no Streamlit).
+"""Phase 5 (full spec) About Project helper tests (stdlib unittest).
 
 Numbers must come from the metrics dict passed in; missing/malformed
 metrics must produce honest "not available" output, never invented
-values. Group members are placeholders until the team edits
-GROUP_MEMBERS in app.py, so rendering is tested with fixture members.
+values. Team/instructor/university/dataset facts are exactly as
+supplied in the Phase 5 spec; no placeholder text may remain.
 """
 
 import os
@@ -138,44 +138,118 @@ class CategoryAndModelCardTests(unittest.TestCase):
 class AboutContentTests(unittest.TestCase):
     def test_dataset_facts(self):
         facts = dict(ui.dataset_facts(fixture_metrics()))
-        self.assertEqual(facts["Original records"], "651,191")
-        self.assertEqual(facts["After cleaning"], "641,119")
+        self.assertEqual(
+            facts["Dataset source"],
+            "https://www.kaggle.com/datasets/sid321axn/"
+            "malicious-urls-dataset")
+        self.assertEqual(facts["Original dataset records"], "651,191")
+        self.assertEqual(facts["Processed records (after cleaning)"],
+                         "641,119")
         self.assertEqual(facts["Duplicate URLs removed"], "10,072")
         self.assertIn("18.1 to 1", facts["Class imbalance"])
         self.assertIn("malicious_phish.csv", facts["Source file"])
+        # Original columns (2) kept distinct from extracted features (11).
+        self.assertIn("2 (url, type)", facts["Dataset columns"])
+        self.assertIn("11 lexical features",
+                      facts["Extracted ML features"])
+        rendered = ui.dataset_facts_html(ui.dataset_facts(fixture_metrics()))
+        self.assertIn('href="https://www.kaggle.com/datasets/'
+                      'sid321axn/malicious-urls-dataset"', rendered)
 
     def test_dataset_facts_missing_metrics(self):
         facts = dict(ui.dataset_facts(None))
-        self.assertEqual(facts["After cleaning"], "Not available")
+        self.assertEqual(facts["Processed records (after cleaning)"],
+                         "Not available")
         self.assertNotIn("Class imbalance", facts)
+        # Source link is a supplied fact, shown even without metrics.
+        self.assertIn("kaggle.com", facts["Dataset source"])
 
     def test_architecture_steps_flow(self):
         titles = [step[1] for step in ui.ARCHITECTURE_STEPS]
-        self.assertEqual(titles[0], "URL input")
-        self.assertIn("VirusTotal lookup", titles)
-        self.assertIn("Hybrid assessment", titles)
-        rendered = ui.architecture_html()
+        self.assertEqual(titles, [
+            "URL submission", "URL validation", "Feature extraction",
+            "Logistic Regression", "Random Forest", "VirusTotal lookup",
+            "Hybrid assessment", "Results display",
+            "Scan history storage"])
+        layers = {step[3] for step in ui.ARCHITECTURE_STEPS}
+        self.assertTrue({"Local ML", "External service",
+                         "Hybrid assessment", "Frontend",
+                         "Persistent storage"} <= layers)
+        rendered = ui.architecture_html() + ui.architecture_layers_html()
         for title in titles:
-            self.assertIn(title.replace("&", "&amp;"), rendered)
+            self.assertIn(title, rendered)
+        self.assertIn("SQLite", rendered)
+        self.assertIn("scan_history.py", rendered)
+        for forbidden in ("Safe Browsing", "URLhaus"):
+            self.assertNotIn(forbidden, rendered)
+        self.assertIn("scan_history.py", dict(ui.MODULE_MAP))
+
+    def test_page_title_and_hero_labels(self):
+        title, subtitle = ui.PAGE_TITLES["about"]
+        self.assertEqual(title, "ABOUT PHISHGUARD AI")
+        self.assertIn("machine learning methodology", subtitle)
+        hero = ui.hero_html(ui.about_stats(fixture_metrics()))
+        self.assertIn("Artificial Intelligence Project", hero)
+        self.assertIn("Hybrid detection architecture", hero)
+        self.assertIn("Smart Phishing URL Detection and Threat "
+                      "Intelligence", hero)
+
+    def test_objectives_six_and_workflow_eight(self):
+        self.assertEqual(len(ui.PROJECT_OBJECTIVES), 6)
+        rendered = ui.objectives_html()
+        for phrase in ("Detect suspicious", "four categories",
+                       "Compare two", "VirusTotal",
+                       "Understandable threat", "Maintain scan records"):
+            self.assertIn(phrase, rendered)
+        self.assertEqual(len(ui.WORKFLOW_STEPS), 8)
+        workflow = ui.workflow_html()
+        self.assertIn("Step 1: URL Submission", workflow)
+        self.assertIn("Step 8: Scan History Storage", workflow)
+
+    def test_category_definitions_exact(self):
+        cards = {c["category"]: c
+                 for c in ui.category_cards_data(fixture_metrics())}
+        self.assertIn("legitimate or non-malicious",
+                      cards["benign"]["definition"])
+        self.assertIn("defaced websites",
+                      cards["defacement"]["definition"])
+        self.assertIn("fraudulent attempts to obtain sensitive",
+                      cards["phishing"]["definition"])
+        self.assertIn("malicious software distribution",
+                      cards["malware"]["definition"])
+
+    def test_limitations_future_separation(self):
+        limitations = ui.limitations_html()
+        for phrase in ("training data quality",
+                       "cannot identify every malicious",
+                       "API", "unknown, not",
+                       "not a guarantee of website safety"):
+            self.assertIn(phrase, limitations)
+        future = ui.future_improvements_html()
+        self.assertIn("not yet implemented", future)
+        for phrase in ("Character-level", "Additional threat",
+                       "Expanded dataset"):
+            self.assertIn(phrase, future)
+            self.assertNotIn(phrase, limitations)
 
     def test_module_map_and_tech_stack(self):
         modules = dict(ui.MODULE_MAP)
         for name in ("app.py", "ui.py", "features.py", "threat_intel.py",
-                     "hybrid_detector.py", "train_models.py"):
+                     "hybrid_detector.py", "scan_history.py",
+                     "train_models.py"):
             self.assertIn(name, modules)
         stack = dict(ui.TECH_STACK)
         for name in ("Python", "Streamlit", "scikit-learn", "Pandas",
                      "NumPy", "Matplotlib", "Seaborn", "Joblib",
-                     "Requests", "VirusTotal API v3"):
+                     "Requests", "VirusTotal API"):
             self.assertIn(name, stack)
         self.assertIn("threat_intel.py", ui.module_map_html())
-        self.assertIn("VirusTotal API v3", ui.tech_stack_html())
+        self.assertIn("VirusTotal API", ui.tech_stack_html())
 
-    def test_objectives_and_limitations_render(self):
-        self.assertIn("Detect without visiting", ui.objectives_html())
-        rendered = ui.limitations_html()
-        self.assertIn("unknown, not safe", rendered)
-        self.assertIn("stored locally in SQLite", rendered)
+    def test_overview_render(self):
+        rendered = ui.about_overview_html()
+        self.assertIn("Malicious URLs", rendered)
+        self.assertIn("not a guarantee", rendered)
 
     def test_feature_chips_all_eleven(self):
         rendered = ui.feature_chips_html()
@@ -184,12 +258,28 @@ class AboutContentTests(unittest.TestCase):
 
 
 class GroupMemberTests(unittest.TestCase):
-    def test_placeholder_members_render(self):
-        members = [{"name": "Group Member 1", "role": "—"},
-                   {"name": "Group Member 2", "role": "—"}]
-        rendered = ui.group_members_html(members)
-        self.assertIn("Group Member 1", rendered)
-        self.assertIn("Group Member 2", rendered)
+    def test_real_team_instructor_university(self):
+        self.assertEqual(ui.PROJECT_TEAM,
+                         ["Hasham Khan", "Noor Ullah", "Sameer Ali Khan"])
+        self.assertEqual(ui.INSTRUCTOR, "Areej Bashir Khan")
+        self.assertEqual(
+            ui.UNIVERSITY,
+            "COMSATS University Islamabad, Abbottabad Campus")
+        rendered = ui.project_team_html()
+        for name in ui.PROJECT_TEAM + [ui.INSTRUCTOR, ui.UNIVERSITY]:
+            self.assertIn(name, rendered)
+        self.assertIn("HK", rendered)
+        self.assertIn("Instructor", rendered)
+        self.assertNotIn("Group Member", rendered)
+
+    def test_no_placeholder_text_in_about_content(self):
+        rendered = (
+            ui.hero_html(ui.about_stats(fixture_metrics()))
+            + ui.objectives_html() + ui.project_team_html()
+            + ui.group_members_html(
+                [{"name": name} for name in ui.PROJECT_TEAM]))
+        self.assertNotIn("Group Member 1", rendered)
+        self.assertNotIn("placeholder", rendered.lower())
 
     def test_member_html_is_escaped(self):
         members = [{"name": "<script>alert(1)</script>",
@@ -205,7 +295,9 @@ class GroupMemberTests(unittest.TestCase):
         self.assertIn("GROUP_MEMBERS", rendered)
 
     def test_string_member_tolerated(self):
-        self.assertIn("Ada", ui.group_members_html(["Ada"]))
+        rendered = ui.group_members_html(["Ada Lovelace"])
+        self.assertIn("Ada Lovelace", rendered)
+        self.assertIn("AL", rendered)
 
 
 if __name__ == "__main__":
