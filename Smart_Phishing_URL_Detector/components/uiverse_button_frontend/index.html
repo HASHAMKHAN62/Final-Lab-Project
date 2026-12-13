@@ -1,0 +1,208 @@
+<!--
+  From Uiverse.io by doniaskima - https://uiverse.io/doniaskima/happy-turtle-32
+  MIT License, Copyright (c) doniaskima (doniaskima)
+
+  Streamlit custom-component frontend for PHISHGUARD AI.  Single static
+  file, inline CSS/JS, no CDN or external assets.  All class names are
+  scoped with the phg-btn-53 prefix so nothing here can affect the host
+  page (the component also runs in its own iframe).
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    overflow: hidden;
+  }
+
+  .phg-btn-53,
+  .phg-btn-53 *,
+  .phg-btn-53 :after,
+  .phg-btn-53 :before,
+  .phg-btn-53:after,
+  .phg-btn-53:before {
+    border: 0 solid;
+    box-sizing: border-box;
+  }
+
+  .phg-btn-53 {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-appearance: button;
+    appearance: button;
+    background-color: #000;
+    background-image: none;
+    color: #fff;
+    cursor: pointer;
+    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+      "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif,
+      "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
+      "Noto Color Emoji";
+    font-size: 100%;
+    line-height: 1.5;
+    margin: 0;
+    -webkit-mask-image: -webkit-radial-gradient(#000, #fff);
+    padding: 0;
+    border: 1px solid #fff;
+    border-radius: 999px;
+    display: block;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    overflow: hidden;
+    position: relative;
+    text-transform: uppercase;
+    width: 100%;
+  }
+
+  .phg-btn-53:disabled {
+    cursor: default;
+    opacity: 0.45;
+  }
+
+  .phg-btn-53:-moz-focusring {
+    outline: auto;
+  }
+
+  .phg-btn-53:focus-visible {
+    outline: 2px solid #ff6548;
+    outline-offset: 2px;
+  }
+
+  .phg-btn-53 .phg-btn-53__original {
+    background: #fff;
+    color: #000;
+    display: grid;
+    inset: 0;
+    place-content: center;
+    position: absolute;
+    transition: transform 0.2s cubic-bezier(0.87, 0, 0.13, 1);
+  }
+
+  .phg-btn-53:hover:not(:disabled) .phg-btn-53__original,
+  .phg-btn-53:focus-visible .phg-btn-53__original {
+    transform: translateY(100%);
+  }
+
+  .phg-btn-53 .phg-btn-53__letters {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    width: 100%;
+  }
+
+  .phg-btn-53 .phg-btn-53__letter {
+    opacity: 0;
+    transform: translateY(-15px);
+    transition: transform 0.2s cubic-bezier(0.87, 0, 0.13, 1), opacity 0.2s;
+    white-space: pre;
+  }
+
+  .phg-btn-53 .phg-btn-53__letter:nth-child(2n) {
+    transform: translateY(15px);
+  }
+
+  .phg-btn-53:hover:not(:disabled) .phg-btn-53__letter,
+  .phg-btn-53:focus-visible .phg-btn-53__letter {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .phg-btn-53 .phg-btn-53__original,
+    .phg-btn-53 .phg-btn-53__letter {
+      transition: none;
+    }
+  }
+</style>
+</head>
+<body>
+<button type="button" class="phg-btn-53" id="phg-btn">
+  <span class="phg-btn-53__original" id="phg-btn-original"></span>
+  <span class="phg-btn-53__letters" id="phg-btn-letters" aria-hidden="true"></span>
+</button>
+<script>
+(function () {
+  "use strict";
+
+  var button = document.getElementById("phg-btn");
+  var original = document.getElementById("phg-btn-original");
+  var letters = document.getElementById("phg-btn-letters");
+  var clickCount = 0;
+  var currentLabel = null;
+  var currentHeight = 56;
+
+  function sendMessage(type, data) {
+    var message = { isStreamlitMessage: true, type: type };
+    if (data) {
+      Object.keys(data).forEach(function (k) { message[k] = data[k]; });
+    }
+    window.parent.postMessage(message, "*");
+  }
+
+  function setFrameHeight(height) {
+    sendMessage("streamlit:setFrameHeight", { height: height });
+  }
+
+  function renderLabel(label) {
+    // textContent only: the label can never inject markup.
+    original.textContent = label;
+    button.setAttribute("aria-label", label);
+    while (letters.firstChild) {
+      letters.removeChild(letters.firstChild);
+    }
+    Array.prototype.forEach.call(label, function (ch, index) {
+      var span = document.createElement("span");
+      span.className = "phg-btn-53__letter";
+      span.textContent = ch === " " ? "\u00A0" : ch;
+      // Original design staggers letters; cap the delay so long labels
+      // (e.g. "OPEN URL SCANNER") still finish animating promptly.
+      span.style.transitionDelay = Math.min(index * 0.03, 0.6) + "s";
+      letters.appendChild(span);
+    });
+  }
+
+  function onRender(event) {
+    if (!event.data || event.data.type !== "streamlit:render") {
+      return;
+    }
+    var args = event.data.args || {};
+    var label = String(args.label == null ? "" : args.label);
+    if (label !== currentLabel) {
+      currentLabel = label;
+      renderLabel(label);
+    }
+    button.disabled = Boolean(args.disabled);
+    var height = parseInt(args.height, 10);
+    if (!isNaN(height) && height >= 44) {
+      currentHeight = height;
+    }
+    button.style.height = (currentHeight - 8) + "px";
+    setFrameHeight(currentHeight);
+  }
+
+  button.addEventListener("click", function () {
+    if (button.disabled) {
+      return;
+    }
+    clickCount += 1;
+    // Unique per click even across iframe remounts (count + timestamp),
+    // so Python can return True exactly once per click.
+    var value = clickCount + "-" + Date.now();
+    sendMessage("streamlit:setComponentValue", {
+      value: value,
+      dataType: "json"
+    });
+  });
+
+  window.addEventListener("message", onRender);
+  sendMessage("streamlit:componentReady", { apiVersion: 1 });
+  setFrameHeight(currentHeight);
+})();
+</script>
+</body>
+</html>
