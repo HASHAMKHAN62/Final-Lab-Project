@@ -1,0 +1,5 @@
+__pycache__/
+*.py[cod]
+
+# Generated ML model artifacts
+Smart_Phishing_URL_Detector/models/*.joblib
