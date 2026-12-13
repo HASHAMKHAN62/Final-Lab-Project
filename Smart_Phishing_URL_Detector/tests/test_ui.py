@@ -159,10 +159,14 @@ class TestButtonStyle(unittest.TestCase):
                            css.index("border-radius: 10px; font-weight: 650"))
 
     def test_no_css_or_html_files_in_app_dir(self):
+        # The only HTML allowed is the isolated Uiverse custom-component
+        # frontend; no loose .css/.html files elsewhere in the app.
         app_dir = Path(__file__).resolve().parent.parent
+        allowed = app_dir / "components" / "uiverse_button_frontend" / "index.html"
         offenders = [str(p) for p in app_dir.rglob("*")
                      if p.suffix.lower() in (".css", ".html", ".htm")
-                     and "__pycache__" not in p.parts]
+                     and "__pycache__" not in p.parts
+                     and p != allowed]
         self.assertEqual(offenders, [])
 
 

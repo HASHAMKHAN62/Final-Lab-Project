@@ -67,6 +67,29 @@ https://uiverse.io/doniaskima/happy-turtle-32 — scoped to Streamlit's
 real button elements in `ui.py` (`button_css()`), with no separate
 CSS/HTML files.
 
+Primary actions additionally use the original design as a reusable
+Streamlit custom component
+(`Smart_Phishing_URL_Detector/components/uiverse_button.py`, frontend in
+`components/uiverse_button_frontend/index.html` — a single static file,
+no build step or CDN): the black/white pill with the letter-by-letter
+hover animation. It is used for **SCAN URL** (URL Scanner),
+**OPEN URL SCANNER** (Dashboard and Scan History empty states),
+**CLEAR FILTERS** and **RE-SCAN THIS URL** (Scan History). Model
+Analytics and About Project have no existing primary action button, so
+none was invented there. CSV export stays a real `st.download_button`
+and destructive delete/clear actions keep their red confirmation
+buttons. The frontend sends a unique click identifier through
+Streamlit's component protocol (`setComponentValue`); the Python wrapper
+compares it with the last value seen for that button's key and returns
+`True` exactly once per click, mirroring `st.button` semantics:
+
+```python
+from components.uiverse_button import uiverse_button
+
+if uiverse_button("SCAN URL", key="scanner_scan_url"):
+    ...  # existing Python workflow
+```
+
 Presentation code lives in `Smart_Phishing_URL_Detector/ui.py` and the
 dark theme tokens in `Smart_Phishing_URL_Detector/.streamlit/config.toml`;
 detection logic (`features.py`, `threat_intel.py`, `hybrid_detector.py`)

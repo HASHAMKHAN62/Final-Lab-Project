@@ -39,6 +39,7 @@ import streamlit as st
 
 import scan_history
 import ui
+from components.uiverse_button import uiverse_button
 from features import FEATURE_NAMES, extract_url_features, validate_url
 from hybrid_detector import combine_results
 from threat_intel import lookup_url, resolve_api_key
@@ -361,7 +362,9 @@ def render_dashboard(metrics, vt_configured):
             "Scan History."),
             unsafe_allow_html=True)
         st.write("")
-        st.button("Open URL Scanner", type="primary", on_click=go_to, args=("scanner",))
+        if uiverse_button("OPEN URL SCANNER", key="dashboard_open_scanner"):
+            go_to("scanner")
+            st.rerun()
 
 
 # ---------------------------------------------------------------------------
@@ -752,7 +755,9 @@ def render_scanner(models, metrics, problems):
     available = _available_short_models(models)
     control_a, control_b, control_c = st.columns([1.2, 1, 2])
     with control_a:
-        scan_clicked = st.button("Scan URL", type="primary", width="stretch")
+        # Uiverse animated button (components/uiverse_button.py); returns
+        # True exactly once per click, driving the identical scan workflow.
+        scan_clicked = uiverse_button("SCAN URL", key="scanner_scan_url")
     with control_b:
         st.button("Clear", width="stretch", on_click=clear_scanner)
     with control_c:
@@ -1160,8 +1165,9 @@ def render_history_detail(entry, metrics):
         f"{scan_label}{record['url']} · "
         f"{ui.format_history_timestamp(record['timestamp'])}"),
         unsafe_allow_html=True)
-    st.button("Re-scan this URL", on_click=rescan_url,
-              args=(record["url"],), key="history_rescan")
+    if uiverse_button("RE-SCAN THIS URL", key="history_rescan"):
+        rescan_url(record["url"])
+        st.rerun()
     if detail["missing"]:
         st.caption(
             "Not recorded for this scan: "
@@ -1251,8 +1257,9 @@ def render_history(metrics):
             "VirusTotal result, and hybrid assessment for later investigation."),
             unsafe_allow_html=True)
         st.write("")
-        st.button("Open URL Scanner", type="primary",
-                  on_click=go_to, args=("scanner",), key="history_open_scanner")
+        if uiverse_button("OPEN URL SCANNER", key="history_open_scanner"):
+            go_to("scanner")
+            st.rerun()
         return
 
     for key, value in (("history_search", ""), ("history_category", "All"),
@@ -1267,6 +1274,12 @@ def render_history(metrics):
 
     if st.session_state.get("history_notice"):
         st.success(st.session_state.pop("history_notice"))
+
+    # The animated Clear filters button reports its click during the
+    # rerun, after the filter widgets exist; apply the reset here, before
+    # those widgets are created, so widget state can be changed legally.
+    if st.session_state.pop("history_clear_filters_pending", False):
+        clear_history_filters()
 
     st.markdown(ui.section_header_html(
         "Stored scans",
@@ -1343,9 +1356,10 @@ def render_history(metrics):
                      key="history_clear"):
             st.session_state["history_confirm_clear"] = True
     with action_c:
-        if filters_active:
-            st.button("Clear filters", on_click=clear_history_filters,
-                      key="history_clear_filters")
+        if filters_active and uiverse_button(
+                "CLEAR FILTERS", key="history_clear_filters"):
+            st.session_state["history_clear_filters_pending"] = True
+            st.rerun()
 
     if st.session_state.get("history_confirm_clear"):
         st.warning(
