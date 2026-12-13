@@ -175,7 +175,7 @@ class AboutContentTests(unittest.TestCase):
         self.assertIn("Detect without visiting", ui.objectives_html())
         rendered = ui.limitations_html()
         self.assertIn("unknown, not safe", rendered)
-        self.assertIn("session-only", rendered)
+        self.assertIn("stored locally in SQLite", rendered)
 
     def test_feature_chips_all_eleven(self):
         rendered = ui.feature_chips_html()

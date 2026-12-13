@@ -8,9 +8,10 @@ adds the Model Analytics data-preparation helpers and tables (headline
 KPIs, model comparison, per-class performance, confusion matrices,
 feature importance, cross-validation, dataset split, insights), all
 derived from the real ``metrics.json`` passed in by the caller. Phase 4
-adds the Scan History helpers (session-record normalisation, search /
-filter / sort, summary counts, CSV export, detail extraction) operating
-only on the in-session records passed in by the caller. Phase 5 adds
+adds the Scan History helpers (record normalisation, search / filter /
+sort, summary counts, CSV export, detail extraction) operating only on
+the persistent records passed in by the caller (storage itself lives in
+scan_history.py). Phase 5 adds
 the About Project helpers (headline stats, category/model cards,
 architecture flow, module map, tech stack, group members, limitations),
 all derived from the metrics dict passed in.
@@ -27,7 +28,9 @@ functions use Streamlit and are only called from ``app.py``.
 import csv
 import html
 import io
-from datetime import datetime
+import re
+from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 try:  # Streamlit is only needed when actually rendering the app.
     import streamlit as st
@@ -82,9 +85,9 @@ PAGE_TITLES = {
     "scanner": ("URL Threat Scanner",
                 "Analyze suspicious URLs using machine learning and VirusTotal threat intelligence."),
     "analytics": ("Model Analytics", "Held-out evaluation of both local models"),
-    "history": ("Scan History",
-                "URLs analysed in this browser session only — history is "
-                "never saved to disk and clears when the session ends"),
+    "history": ("SCAN HISTORY",
+                "Review previous URL scans, investigate detection results, "
+                "and track threat intelligence activity."),
     "about": ("About Project", "Methodology, dataset, architecture, and limitations"),
 }
 
@@ -197,7 +200,7 @@ def format_percent(value, digits=1):
 
 
 def aggregate_history(history):
-    """Count session scans by primary predicted category.
+    """Count stored scans by primary predicted category.
 
     ``history`` is a list of dicts with at least a ``category`` key.
     Unknown categories still count toward the total.
@@ -1059,7 +1062,21 @@ _VT_LABEL_TO_STATUS = {
     "skipped (external check off)": "skipped",
 }
 
-HISTORY_SORT_OPTIONS = ("Newest first", "Oldest first")
+HISTORY_SORT_OPTIONS = ("Newest First", "Oldest First",
+                        "Highest Threat Priority", "Lowest Threat Priority")
+HISTORY_THREAT_STATUS_OPTIONS = ("All", "Threat Detected", "Suspicious",
+                                 "No Known Threat Found", "Inconclusive",
+                                 "API Unavailable")
+HISTORY_DATE_RANGE_OPTIONS = ("All Time", "Today", "Last 7 Days",
+                              "Last 30 Days", "Custom Range")
+# Threat-status filter label -> stored overall (hybrid) assessment.
+_THREAT_STATUS_TO_OVERALL = {
+    "threat detected": "Potential Threat Detected",
+    "suspicious": "Suspicious Activity",
+    "no known threat found": "No Known Threat Found",
+    "inconclusive": "Inconclusive",
+    "api unavailable": "API Unavailable",
+}
 
 
 def vt_status_label(status):
@@ -1077,12 +1094,13 @@ def _record_value(record, name, default=None):
 
 
 def history_record_from_result(result):
-    """Build a session-history record from a completed scanner result.
+    """Build a history record from a completed scanner result.
 
-    Stores the full report payload already computed by the scanner (both
+    Carries the full report payload already computed by the scanner (both
     model predictions + probabilities, VirusTotal fields, hybrid
-    assessment, extracted features) so the history detail view never
-    re-runs models or the API. Session-only; contains no secrets.
+    assessment, extracted features) so scan_history.py can persist it and
+    the detail view never re-runs models or the API. Contains no secrets
+    and no raw VirusTotal response.
     """
     result = result or {}
     vt = result.get("vt_result")
@@ -1141,10 +1159,23 @@ def normalize_history_entry(entry):
         status = _VT_LABEL_TO_STATUS.get(
             str(entry.get("virustotal") or "").strip().lower(), "unknown")
     category = str(entry.get("category") or "").lower()
+    predictions = entry.get("ml_predictions") or {}
+    def _prediction(model, field):
+        value = entry.get(field) or (predictions.get(model) or {}).get("category")
+        return str(value or "").lower()
+    scan_id = entry.get("id", entry.get("scan_id"))
     return {
         **entry,
+        "id": scan_id,
+        "scan_id": scan_id,
         "timestamp": str(entry.get("timestamp") or ""),
         "url": str(entry.get("url") or ""),
+        "masked_url": mask_url_query(entry.get("url") or ""),
+        "logistic_regression_prediction": _prediction(
+            "Logistic Regression", "logistic_regression_prediction"),
+        "random_forest_prediction": _prediction(
+            "Random Forest", "random_forest_prediction"),
+        "overall_assessment": str(entry.get("hybrid_status") or ""),
         "category": category,
         "category_label": CATEGORY_LABELS.get(category, category or "Unknown"),
         "primary_model": str(entry.get("primary_model") or ""),
@@ -1157,38 +1188,206 @@ def normalize_history_entry(entry):
     }
 
 
-def filter_history(history, search="", category="All", vt_status="All",
-                   sort="Newest first"):
-    """Search + category/VirusTotal filters + sort, combined.
+def mask_url_query(url):
+    """Hide sensitive URL parts for table/dashboard previews.
 
-    Records are appended chronologically by the scanner, so newest-first
-    is reverse order and oldest-first is stored order; no timestamp
-    parsing is needed and equal timestamps keep scan order.
+    Query-parameter values (and any password in userinfo / fragment) are
+    replaced with "***"; parameter names stay visible so the URL is still
+    recognisable. The full URL is shown only in the detail view and in
+    the user-initiated CSV export.
+    """
+    text = str(url or "")
+    if "?" not in text and "#" not in text and "@" not in text:
+        return text
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return re.sub(r"([?&][^=&#]+)=[^&#]*", r"\1=***", text)
+    netloc = parts.netloc
+    if "@" in netloc:
+        userinfo, host = netloc.rsplit("@", 1)
+        if ":" in userinfo:
+            userinfo = userinfo.split(":", 1)[0] + ":***"
+        netloc = f"{userinfo}@{host}"
+    query = "&".join(
+        f"{name}=***" if value else name
+        for name, value in parse_qsl(parts.query, keep_blank_values=True))
+    fragment = "***" if parts.fragment else ""
+    return urlunsplit((parts.scheme, netloc, parts.path, query, fragment))
+
+
+def parse_history_timestamp(value):
+    """Parse a stored timestamp to an aware datetime, or None."""
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        text = str(value or "").strip()
+        if not text:
+            return None
+        parsed = None
+        for fmt in ("%Y-%m-%d %H:%M UTC", "%Y-%m-%d %H:%M:%S UTC"):
+            try:
+                parsed = datetime.strptime(text, fmt)
+                break
+            except ValueError:
+                continue
+        if parsed is None:
+            try:
+                parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            except ValueError:
+                return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def history_date_range_bounds(option, today=None, custom_start=None,
+                              custom_end=None):
+    """(from, to_exclusive, error) for a date-range filter option.
+
+    Mirrors scan_history.date_range_bounds for in-memory records:
+    calendar ranges in UTC including today; Custom Range is inclusive
+    at both ends and an inverted range returns an error message.
+    """
+    option = str(option or "All Time").strip().lower()
+    if option in ("all time", "all", ""):
+        return None, None, None
+    today = today or datetime.now(timezone.utc).date()
+    start_of_today = datetime(today.year, today.month, today.day,
+                              tzinfo=timezone.utc)
+    if option == "today":
+        return start_of_today, start_of_today + timedelta(days=1), None
+    if option == "last 7 days":
+        return (start_of_today - timedelta(days=6),
+                start_of_today + timedelta(days=1), None)
+    if option == "last 30 days":
+        return (start_of_today - timedelta(days=29),
+                start_of_today + timedelta(days=1), None)
+    if option == "custom range":
+        if custom_start is None or custom_end is None:
+            return None, None, "Choose both a start and an end date."
+        if custom_end < custom_start:
+            return None, None, ("Invalid date range: the end date is "
+                                "before the start date.")
+        start = datetime(custom_start.year, custom_start.month,
+                         custom_start.day, tzinfo=timezone.utc)
+        end = datetime(custom_end.year, custom_end.month, custom_end.day,
+                       tzinfo=timezone.utc) + timedelta(days=1)
+        return start, end, None
+    return None, None, f"Unknown date range: {option}."
+
+
+def threat_status_matches(record, threat_status):
+    """True if a record matches a Threat Status filter label."""
+    value = str(threat_status or "All").strip().lower()
+    if value in ("all", ""):
+        return True
+    overall = _THREAT_STATUS_TO_OVERALL.get(value)
+    if overall is None:
+        return record.get("hybrid_status") == threat_status
+    if overall == "Potential Threat Detected":
+        return (record.get("hybrid_status") == overall
+                or record.get("vt_status") == "threat_detected")
+    return record.get("hybrid_status") == overall
+
+
+def threat_priority(record):
+    """Deterministic sort key for threat-priority ordering.
+
+    Derived only from the stored overall assessment, then the primary
+    category. This is a presentation ordering, not a measured risk
+    score, and is never displayed as a number. Lower sorts first for
+    "Highest Threat Priority".
+    """
+    overall_rank = {
+        "Potential Threat Detected": 0,
+        "Suspicious Activity": 1,
+        "API Unavailable": 2,
+        "Inconclusive": 3,
+        "No Known Threat Found": 4,
+    }.get(record.get("hybrid_status"), 5)
+    category_rank = {"malware": 0, "phishing": 0,
+                     "defacement": 1, "benign": 2}.get(
+                         record.get("category"), 3)
+    return (overall_rank, category_rank)
+
+
+def filter_history(history, search="", category="All", vt_status="All",
+                   sort="Newest First", threat_status="All",
+                   date_from=None, date_to=None):
+    """Search + category/threat/date filters + sorting, combined.
+
+    Search matches URL, scan ID, and predicted category. ``vt_status``
+    is the legacy VirusTotal-result filter; ``threat_status`` is the
+    Phase 4 overall-assessment filter. ``date_from`` is inclusive and
+    ``date_to`` exclusive. Records may arrive in any order; sorting is
+    by stored timestamp (then scan ID), except threat-priority sorts,
+    which order by threat_priority() first, newest within a priority.
     """
     needle = str(search or "").strip().lower()
     category = str(category or "All").lower()
-    vt_status = str(vt_status or "All")
-    vt_value = _VT_LABEL_TO_STATUS.get(vt_status.strip().lower(),
-                                       vt_status.strip().lower())
+    vt_value = _VT_LABEL_TO_STATUS.get(
+        str(vt_status or "All").strip().lower(),
+        str(vt_status or "All").strip().lower())
+    start = parse_history_timestamp(date_from) if date_from else None
+    end = parse_history_timestamp(date_to) if date_to else None
     matches = []
     for entry in history or []:
         record = normalize_history_entry(entry)
-        if needle and needle not in record["url"].lower():
+        if needle and not (
+                needle in record["url"].lower()
+                or needle in str(record.get("scan_id") or "").lower()
+                or needle in record["category"]
+                or needle in record["category_label"].lower()):
             continue
         if category not in ("all", "") and record["category"] != category:
             continue
         if vt_value not in ("all", "") and record["vt_status"] != vt_value:
             continue
+        if not threat_status_matches(record, threat_status):
+            continue
+        if start or end:
+            stamp = parse_history_timestamp(record["timestamp"])
+            if stamp is None:
+                continue
+            if start and stamp < start:
+                continue
+            if end and stamp >= end:
+                continue
         matches.append(record)
-    if str(sort or "").lower().startswith("oldest"):
-        return matches
-    return list(reversed(matches))
+
+    def chronological(record):
+        stamp = parse_history_timestamp(record["timestamp"])
+        return (stamp.timestamp() if stamp else 0.0,
+                record.get("scan_id") or 0)
+
+    sort_value = str(sort or "Newest First").strip().lower()
+    if sort_value.startswith("oldest"):
+        matches.sort(key=chronological)
+    elif sort_value.startswith("highest"):
+        matches.sort(key=lambda r: (threat_priority(r),
+                                    -chronological(r)[0],
+                                    -(r.get("scan_id") or 0)))
+    elif sort_value.startswith("lowest"):
+        matches.sort(key=lambda r: (tuple(-v for v in threat_priority(r)),
+                                    -chronological(r)[0],
+                                    -(r.get("scan_id") or 0)))
+    else:
+        matches.sort(key=chronological, reverse=True)
+    return matches
 
 
 def history_summary(history):
-    """Session totals: per-category counts plus VirusTotal threat count."""
+    """Summary-card counts from stored records (zero when empty)."""
     records = [normalize_history_entry(entry) for entry in history or []]
     counts = aggregate_history(records)
+    counts["threats_detected"] = sum(
+        1 for record in records
+        if record["hybrid_status"] == "Potential Threat Detected"
+        or record["vt_status"] == "threat_detected")
+    counts["suspicious_or_inconclusive"] = sum(
+        1 for record in records
+        if record["hybrid_status"] in ("Suspicious Activity", "Inconclusive"))
     counts["vt_threats"] = sum(
         1 for record in records if record["vt_status"] == "threat_detected")
     counts["vt_checked"] = sum(
@@ -1214,12 +1413,8 @@ def format_history_timestamp(value):
     text = str(value or "").strip()
     if not text:
         return "—"
-    for fmt in ("%Y-%m-%d %H:%M UTC", "%Y-%m-%d %H:%M:%S UTC",
-                "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%S"):
-        try:
-            parsed = datetime.strptime(text, fmt)
-        except ValueError:
-            continue
+    parsed = parse_history_timestamp(text)
+    if parsed is not None:
         return parsed.strftime("%d %b %Y, %H:%M UTC")
     return text
 
@@ -1233,24 +1428,34 @@ def _csv_safe(value):
 
 
 HISTORY_CSV_COLUMNS = [
-    "timestamp", "url", "predicted_category", "primary_model",
-    "virustotal_status", "vt_malicious", "vt_suspicious", "vt_harmless",
-    "vt_undetected", "vt_total_vendors", "hybrid_status",
+    "scan_id", "timestamp", "url", "predicted_category",
+    "logistic_regression_prediction", "random_forest_prediction",
+    "primary_model", "virustotal_status", "vt_malicious",
+    "vt_suspicious", "vt_harmless", "vt_undetected", "vt_total_vendors",
+    "overall_assessment", "hybrid_explanation",
 ]
 
 
 def history_csv(history):
-    """CSV text for the given (already filtered) records. No secrets."""
+    """CSV text for the given (already filtered) records.
+
+    Full URLs are included here because the export is explicitly
+    user-initiated; no API secrets or raw responses are ever included.
+    """
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(HISTORY_CSV_COLUMNS)
     for entry in history or []:
         record = normalize_history_entry(entry)
         vt = record["vt"] or {}
+        hybrid = record.get("hybrid") or {}
         writer.writerow([_csv_safe(value) for value in (
+            record.get("scan_id") if record.get("scan_id") is not None else "",
             record["timestamp"],
             record["url"],
             record["category_label"],
+            CATEGORY_LABELS.get(record["logistic_regression_prediction"], ""),
+            CATEGORY_LABELS.get(record["random_forest_prediction"], ""),
             record["primary_model"],
             record["virustotal"],
             vt.get("malicious", ""),
@@ -1259,6 +1464,7 @@ def history_csv(history):
             vt.get("undetected", ""),
             vt.get("total_vendors", ""),
             record["hybrid_status"],
+            hybrid.get("explanation", ""),
         )])
     return buffer.getvalue()
 
@@ -1267,7 +1473,7 @@ def history_detail(entry):
     """Stored report payload for one record, with honesty flags.
 
     ``missing`` lists report sections that were not recorded (older
-    session records), so the UI can say so instead of fabricating them.
+    records), so the UI can say so instead of fabricating them.
     """
     record = normalize_history_entry(entry)
     missing = []
@@ -1316,14 +1522,14 @@ def hybrid_chip_html(status_label, level=""):
 
 
 def history_row_html(entry):
-    """One history list row; URL truncated, full value in the title."""
+    """One history list row; query values masked, URL truncated."""
     record = normalize_history_entry(entry)
     model = record["primary_model"] or "Primary model not recorded"
     return (
         '<div class="pg-history-row">'
         '<div class="pg-history-main">'
-        f'<div class="pg-history-url" title="{html.escape(record["url"], quote=True)}">'
-        f'{html.escape(truncate_url(record["url"]))}</div>'
+        f'<div class="pg-history-url" title="{html.escape(record["masked_url"], quote=True)}">'
+        f'{html.escape(truncate_url(record["masked_url"]))}</div>'
         f'<div class="pg-history-meta">'
         f'{html.escape(format_history_timestamp(record["timestamp"]))}'
         f' · {html.escape(model)}</div></div>'
@@ -1340,6 +1546,47 @@ def history_row_html(entry):
 # ---------------------------------------------------------------------------
 # Global CSS
 # ---------------------------------------------------------------------------
+
+def _category_cell(category):
+    if not category:
+        return '<span class="pg-history-na">Not recorded</span>'
+    return category_badge_html(category)
+
+
+def history_table_html(history):
+    """Professional scan-history table (Phase 4 columns).
+
+    URLs are query-masked and truncated here; the full URL appears only
+    in the detail view / CSV export. The Action cell names the inspect
+    control rendered directly below the table in app.py.
+    """
+    headers = ("Scan ID", "Scanned URL", "Date and Time",
+               "ML Predicted Category", "Logistic Regression Result",
+               "Random Forest Result", "VirusTotal Status",
+               "Overall Assessment", "Action")
+    head = "".join(f"<th>{html.escape(name)}</th>" for name in headers)
+    rows = []
+    for entry in history or []:
+        record = normalize_history_entry(entry)
+        scan_id = record.get("scan_id")
+        rows.append(
+            "<tr>"
+            f"<td>#{html.escape(str(scan_id)) if scan_id is not None else '—'}</td>"
+            f'<td class="pg-history-table-url" '
+            f'title="{html.escape(record["masked_url"], quote=True)}">'
+            f'{html.escape(truncate_url(record["masked_url"], 52))}</td>'
+            f"<td>{html.escape(format_history_timestamp(record['timestamp']))}</td>"
+            f"<td>{_category_cell(record['category'])}</td>"
+            f"<td>{_category_cell(record['logistic_regression_prediction'])}</td>"
+            f"<td>{_category_cell(record['random_forest_prediction'])}</td>"
+            f"<td>{vt_status_chip_html(record['vt_status'])}</td>"
+            f"<td>{hybrid_chip_html(record['hybrid_status'], record.get('hybrid_level', ''))}</td>"
+            '<td><span class="pg-history-action">Inspect ↓</span></td>'
+            "</tr>")
+    return ('<div class="pg-table-wrap pg-history-table-wrap">'
+            f'<table class="pg-table pg-history-table"><thead><tr>{head}'
+            f'</tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
+
 
 # ---------------------------------------------------------------------------
 # Phase 5: About Project helpers (pure, unit-tested)
@@ -1401,7 +1648,8 @@ ARCHITECTURE_STEPS = [
      "an explained verdict; conflicts are flagged, unknown is never "
      "labelled safe."),
     ("history", "Report & history", "The full report is shown and "
-     "kept in session-only scan history with search and CSV export."),
+     "stored in persistent local SQLite scan history with search, "
+     "filters, and CSV export."),
 ]
 
 MODULE_MAP = [
@@ -1415,6 +1663,8 @@ MODULE_MAP = [
      "error/rate-limit handling, in-memory cache."),
     ("hybrid_detector.py", "Pure rules combining ML predictions with "
      "the VirusTotal result into an explained assessment."),
+    ("scan_history.py", "Persistent local SQLite scan-history storage "
+     "(parameterised queries, no secrets stored)."),
     ("train_models.py", "Dataset cleaning, training, evaluation, "
      "plots, metrics.json, and the verification report."),
 ]
@@ -1447,8 +1697,9 @@ LIMITATIONS = [
     "VirusTotal only knows URLs vendors have already analysed: no "
     "report means unknown, not safe, and an API failure or rate "
     "limit never counts as benign.",
-    "Scan history is session-only by design and clears when the "
-    "browser session ends; nothing is persisted to disk.",
+    "Scan history is stored locally in SQLite until you delete it; "
+    "submitted URLs can be sensitive, so previews mask query "
+    "parameters and deletion is always available.",
     "Educational use only — never use this as the sole protection "
     "against fraud, malware, or credential theft.",
 ]
@@ -2008,6 +2259,13 @@ def global_css():
   .pg-privacy {{ border: 1px solid {c["border"]}; background: {c["panel"]};
     border-radius: 12px; padding: 12px 16px; color: {c["text_secondary"]};
     font-size: .86rem; line-height: 1.6; margin-bottom: 14px; }}
+  .pg-history-table {{ min-width: 1080px; }}
+  .pg-history-table td {{ vertical-align: middle; }}
+  .pg-history-table-url {{ max-width: 300px; overflow: hidden;
+    text-overflow: ellipsis; font-weight: 650; }}
+  .pg-history-action {{ color: {c["accent_secondary"]}; font-weight: 750;
+    font-size: .82rem; white-space: nowrap; }}
+  .pg-history-na {{ color: {c["text_secondary"]}; font-size: .82rem; }}
 
   /* Phase 5: About Project */
   .pg-hero {{ background: {c["panel"]}; border: 1px solid {c["border"]};

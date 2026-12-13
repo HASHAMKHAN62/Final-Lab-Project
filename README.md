@@ -15,7 +15,7 @@ works fully offline without it.
 The Streamlit app uses a dark cybersecurity dashboard shell with sidebar
 navigation:
 
-- **Dashboard** — session scan counts, VirusTotal status, dataset
+- **Dashboard** — stored scan counts, VirusTotal status, dataset
   classification distribution, and model performance from `metrics.json`.
 - **URL Threat Scanner** — prominent scan panel with validation, sample
   URLs, and a VirusTotal toggle; results show per-model ML cards with
@@ -31,14 +31,16 @@ navigation:
   dataset/split summary, and data-derived insights and limitations.
   If `metrics.json` is missing or malformed the page shows an honest
   unavailable state instead of crashing.
-- **Scan History** — scans from the current browser session only
-  (never persisted to disk or a database; history clears when the
-  session ends). Includes session summary counts, URL search,
-  category/VirusTotal filters, newest/oldest sorting, a stored-report
-  detail view for each scan (ML predictions, VirusTotal counts, hybrid
-  assessment, extracted features — viewed from the session record, never
-  re-run), clear-history, and user-initiated CSV export of the filtered
-  history.
+- **Scan History** — persistent local records of previous scans
+  (SQLite, see below). Summary cards (Total Scans, Benign URLs, Threats
+  Detected, Suspicious or Inconclusive Scans), a table with Scan ID,
+  masked/truncated URL, timestamp, ML category, both model results,
+  VirusTotal status, overall assessment, and an inspect action; search
+  by URL / Scan ID / category; category, threat-status, and date-range
+  filters (including custom range); newest/oldest/threat-priority
+  sorting; a stored-report detail view (never re-run); confirmed
+  individual delete and clear-history; and CSV export of the filtered
+  records only.
 - **About Project** — project introduction with real headline stats,
   objectives, dataset details, the four categories, both ML models and
   the 11 lexical features, VirusTotal/hybrid explanation, architecture
@@ -50,7 +52,39 @@ navigation:
 Presentation code lives in `Smart_Phishing_URL_Detector/ui.py` and the
 dark theme tokens in `Smart_Phishing_URL_Detector/.streamlit/config.toml`;
 detection logic (`features.py`, `threat_intel.py`, `hybrid_detector.py`)
-is unchanged by the UI.
+is unchanged by the UI; persistence lives in `scan_history.py`.
+
+## Scan history storage (SQLite)
+
+Every successful scan is stored locally in
+`Smart_Phishing_URL_Detector/data/scan_history.db` (created at runtime,
+listed in `.gitignore`, never committed) via
+`Smart_Phishing_URL_Detector/scan_history.py` — standard-library
+`sqlite3` only, parameterised queries throughout, storage kept separate
+from the UI. Dashboard counts/recent activity and the Scan History page
+read from this same database, so they always agree. Records persist
+across restarts until you delete them (individual delete or confirmed
+clear-history on the Scan History page); nothing expires silently and
+failed/invalid scans are not stored. A VirusTotal-unavailable result is
+stored as unavailable, never as clean.
+
+Schema (table `scans`): `id` (unique scan ID), `url`, `timestamp`
+(timezone-aware ISO-8601), `primary_category`, `primary_model`,
+`logistic_regression_prediction`, `random_forest_prediction`,
+`ml_probabilities_json`, `virustotal_status`, `vt_malicious`,
+`vt_suspicious`, `vt_harmless`, `vt_undetected`, `vt_total_vendors`
+(plus VirusTotal message/date/reputation/submissions/HTTP/cache fields),
+`hybrid_status` (overall assessment), `hybrid_level`,
+`hybrid_headline`, `hybrid_explanation`, `hybrid_conflict`,
+`agreement_json`, and `features_json`. Vendor counts are `NULL` when no
+lookup happened, so "not checked" never looks like a clean report.
+
+Privacy: submitted URLs can be sensitive. Query-parameter values are
+masked in the history table and dashboard previews; the full URL appears
+only in the detail view and in a CSV export you explicitly start
+(filtered records only, formula-injection-safe). The VirusTotal API key
+and raw API responses are never stored or logged. To remove all history
+outside the app, delete `data/scan_history.db`.
 
 ## Quick start
 
@@ -163,6 +197,8 @@ unaffected.
 - `Smart_Phishing_URL_Detector/hybrid_detector.py` — pure logic combining
   the ML predictions with the VirusTotal result into a headline,
   explanation, and conflict flag.
+- `Smart_Phishing_URL_Detector/scan_history.py` — persistent local SQLite
+  scan-history storage (see "Scan history storage" above).
 
 ## Results (held-out test set, from `models/metrics.json`)
 
@@ -178,7 +214,10 @@ cd Smart_Phishing_URL_Detector
 python -m unittest discover -s tests
 ```
 
-The tests cover feature canonicalisation (including the regression case
+The tests cover persistent scan-history storage (temporary SQLite
+database: recording, restart persistence, search/filters/date ranges/
+sorting, delete/clear, summary counts, injection-as-data), feature
+canonicalisation (including the regression case
 where a benign `https://` URL must produce the same features as its bare
 form), input validation, the verification-report match counting, the
 VirusTotal lookup layer (URL-id encoding, stats parsing, 404/401/403/429/

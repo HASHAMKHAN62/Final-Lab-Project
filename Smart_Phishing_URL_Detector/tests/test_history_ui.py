@@ -1,8 +1,8 @@
 """Phase 4 Scan History helper tests (stdlib unittest, no Streamlit).
 
-History is session-only; these tests exercise the pure helpers in ui.py
-with fixture records shaped like the ones app.py stores at scan time,
-plus pre-Phase-4 records that only carry the summary fields.
+Records persist in SQLite (scan_history.py, tested separately); these
+tests exercise the pure helpers in ui.py with fixture records shaped
+like the stored ones, plus legacy records with summary fields only.
 """
 
 import csv
@@ -168,6 +168,10 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(summary["vt_threats"], 1)
         # unknown + threat + no-known-threat were checked; skipped was not.
         self.assertEqual(summary["vt_checked"], 3)
+        # Fixture hybrid_status defaults to Potential Threat Detected
+        # for the three full records.
+        self.assertEqual(summary["threats_detected"], 3)
+        self.assertEqual(summary["suspicious_or_inconclusive"], 0)
 
     def test_empty_summary(self):
         summary = ui.history_summary([])
@@ -213,7 +217,7 @@ class CsvExportTests(unittest.TestCase):
     def test_csv_empty_history_header_only(self):
         lines = ui.history_csv([]).strip().splitlines()
         self.assertEqual(len(lines), 1)
-        self.assertIn("timestamp,url,predicted_category", lines[0])
+        self.assertIn("scan_id,timestamp,url,predicted_category", lines[0])
 
 
 class DetailTests(unittest.TestCase):
@@ -237,6 +241,97 @@ class DetailTests(unittest.TestCase):
         self.assertNotIn("<script>", row)
         self.assertIn("&lt;script&gt;", row)
         self.assertIn("Threat detected", row)
+
+
+class FullSpecHistoryTests(unittest.TestCase):
+    """Phase 4 full spec: masking, search fields, threat/date/priority."""
+
+    def records(self):
+        rows = []
+        for index, entry in enumerate(HISTORY, start=1):
+            row = dict(entry)
+            row["id"] = index
+            rows.append(row)
+        rows[2]["hybrid_status"] = "Suspicious Activity"
+        rows[3]["hybrid_status"] = "API Unavailable"
+        rows[3]["vt_status"] = "api_unavailable"
+        return rows
+
+    def test_query_parameters_masked_in_previews(self):
+        url = "https://example.com/login?token=abc123&next=/home#frag"
+        masked = ui.mask_url_query(url)
+        self.assertEqual(
+            masked, "https://example.com/login?token=***&next=***#***")
+        self.assertNotIn("abc123", masked)
+        self.assertEqual(ui.mask_url_query("https://example.com/plain"),
+                         "https://example.com/plain")
+        row = ui.history_row_html(full_record(url=url))
+        self.assertNotIn("abc123", row)
+        table = ui.history_table_html([full_record(url=url)])
+        self.assertNotIn("abc123", table)
+        # Full URL remains in the user-initiated CSV export.
+        self.assertIn("abc123", ui.history_csv([full_record(url=url)]))
+
+    def test_search_by_scan_id_and_category(self):
+        rows = self.records()
+        self.assertEqual(
+            [r["scan_id"] for r in ui.filter_history(rows, search="3")], [3])
+        self.assertEqual(
+            [r["category"] for r in ui.filter_history(rows, search="malware")],
+            ["malware"])
+
+    def test_threat_status_filter(self):
+        rows = self.records()
+        self.assertEqual(len(ui.filter_history(
+            rows, threat_status="Threat Detected")), 1)
+        self.assertEqual(len(ui.filter_history(
+            rows, threat_status="API Unavailable")), 1)
+        self.assertEqual(len(ui.filter_history(
+            rows, threat_status="No Known Threat Found")), 0)
+
+    def test_date_filter_and_invalid_custom_range(self):
+        from datetime import date
+        rows = self.records()
+        start, end, error = ui.history_date_range_bounds(
+            "Today", today=date(2026, 12, 13))
+        self.assertIsNone(error)
+        self.assertEqual(len(ui.filter_history(
+            rows, date_from=start, date_to=end)), 4)
+        start, end, error = ui.history_date_range_bounds(
+            "Custom Range", custom_start=date(2026, 12, 14),
+            custom_end=date(2026, 12, 13))
+        self.assertIn("Invalid date range", error)
+
+    def test_threat_priority_sorting(self):
+        rows = self.records()
+        highest = [r["scan_id"] for r in ui.filter_history(
+            rows, sort="Highest Threat Priority")]
+        self.assertEqual(highest[0], 2)   # Potential Threat Detected
+        self.assertEqual(highest[-1], 1)  # legacy, no overall assessment
+        lowest = [r["scan_id"] for r in ui.filter_history(
+            rows, sort="Lowest Threat Priority")]
+        self.assertEqual(lowest[0], 1)
+        self.assertEqual(lowest[-1], 2)
+
+    def test_table_has_spec_columns_and_badges(self):
+        table = ui.history_table_html(self.records())
+        for heading in ("Scan ID", "Scanned URL", "Date and Time",
+                        "ML Predicted Category",
+                        "Logistic Regression Result",
+                        "Random Forest Result", "VirusTotal Status",
+                        "Overall Assessment", "Action"):
+            self.assertIn(heading, table)
+        self.assertIn("#2", table)
+        self.assertIn("Inspect", table)
+
+    def test_csv_includes_ids_and_model_results(self):
+        rows = list(csv.DictReader(io.StringIO(
+            ui.history_csv(self.records()))))
+        self.assertEqual(rows[0]["scan_id"], "1")
+        self.assertEqual(rows[1]["logistic_regression_prediction"], "Benign")
+        self.assertEqual(rows[1]["random_forest_prediction"], "Phishing")
+        self.assertEqual(rows[1]["overall_assessment"],
+                         "Potential Threat Detected")
 
 
 if __name__ == "__main__":
