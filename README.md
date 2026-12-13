@@ -196,11 +196,15 @@ unaffected.
   an explanation instead of a prediction.
 - `Smart_Phishing_URL_Detector/train_models.py` — data cleaning, training,
   evaluation, plots, metrics, and the verification report.
-- `Smart_Phishing_URL_Detector/app.py` — the Streamlit UI: Live URL Scanner
-  (Random Forest by default when available), Model Comparison & Evaluation,
-  and Methodology & Limitations. If a model file is missing, the app offers
-  the models that exist and explains how to train the rest instead of
-  refusing to start.
+- `Smart_Phishing_URL_Detector/app.py` — the Streamlit entry point and
+  page orchestration (Dashboard, URL Threat Scanner, Model Analytics,
+  Scan History, About Project; Random Forest by default when available).
+  If a model file is missing or does not match the four categories, the
+  app offers the models that exist and explains how to train the rest
+  instead of refusing to start.
+- `Smart_Phishing_URL_Detector/ui.py` — presentation components, dark
+  theme/CSS, and pure formatting/aggregation helpers (unit-testable
+  without Streamlit).
 - `Smart_Phishing_URL_Detector/threat_intel.py` — VirusTotal API v3 lookup
   (existing reports only), response parsing, error/rate-limit handling, and
   a one-hour in-memory cache. It has no Streamlit dependency and never logs
@@ -210,6 +214,38 @@ unaffected.
   explanation, and conflict flag.
 - `Smart_Phishing_URL_Detector/scan_history.py` — persistent local SQLite
   scan-history storage (see "Scan history storage" above).
+
+## Technology stack
+
+Python, Streamlit (UI), scikit-learn (Logistic Regression + Random
+Forest), Pandas/NumPy (data), Matplotlib/Seaborn (evaluation plots),
+Joblib (model persistence), Requests (VirusTotal API v3 client), and
+SQLite via the standard library (scan history). VirusTotal is the only
+external threat-intelligence provider integrated.
+
+## Project structure
+
+```text
+Final-Lab-Project/
+├── README.md
+├── .gitignore
+└── Smart_Phishing_URL_Detector/
+    ├── app.py                  # Streamlit entry point (5 pages)
+    ├── ui.py                   # theme, components, pure helpers
+    ├── features.py             # validation + 11 lexical features
+    ├── threat_intel.py         # VirusTotal v3 lookup + cache
+    ├── hybrid_detector.py      # ML + VirusTotal combination rules
+    ├── scan_history.py         # SQLite persistence (parameterised)
+    ├── train_models.py         # cleaning, training, evaluation
+    ├── QA_REPORT.md            # Phase 6 audit, tests, limitations
+    ├── requirements.txt
+    ├── .streamlit/
+    │   ├── config.toml         # dark theme tokens
+    │   └── secrets.toml.example
+    ├── data/malicious_phish.csv
+    ├── models/                 # metrics.json (+ local *.joblib, gitignored)
+    └── tests/                  # unittest suite (mocked HTTP, temp DB)
+```
 
 ## Results (held-out test set, from `models/metrics.json`)
 
@@ -233,8 +269,14 @@ where a benign `https://` URL must produce the same features as its bare
 form), input validation, the verification-report match counting, the
 VirusTotal lookup layer (URL-id encoding, stats parsing, 404/401/403/429/
 5xx/timeout handling, missing key, caching — all with faked HTTP, no live
-calls and no real key), and the hybrid combination rules. They use only
-the standard library plus `requests` exception types.
+calls and no real key), the hybrid combination rules (including the
+Phase 6 scenarios A–H in `tests/test_phase6_qa.py`), navigation/theme
+tokens, requirements↔imports consistency, `.gitignore` coverage, and
+metrics/label-map/feature-order consistency. They use only the standard
+library plus `requests` exception types. See
+`Smart_Phishing_URL_Detector/QA_REPORT.md` for the Phase 6 audit, exact
+test counts, which live checks still need a local run, and the demo
+runbook.
 
 ## Limitations
 
@@ -245,3 +287,12 @@ the standard library plus `requests` exception types.
 - Predictions are probabilistic and educational — never use them as the sole
   protection against fraud, malware, or credential theft. Verify suspicious
   links through trusted sources.
+- The train/test split is random (stratified), so near-duplicate
+  same-domain URLs can appear on both sides and the held-out accuracy may
+  be optimistic. Class imbalance is severe (benign dominates; malware is
+  the smallest class), and Logistic Regression is a weak baseline
+  (about 5% phishing recall) kept only for comparison.
+- VirusTotal free-tier quotas apply (rate limits are surfaced as
+  "API unavailable", never as a clean result), and scan history is a
+  local single-user SQLite database with no authentication or expiry —
+  delete records you no longer need.

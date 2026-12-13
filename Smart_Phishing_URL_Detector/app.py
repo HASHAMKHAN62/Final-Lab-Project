@@ -13,7 +13,8 @@ report detail, confirmed delete/clear, and CSV export). Phase 5 (full spec): the
 (hero, project overview/objectives, categories, ML engine, training
 dataset with Kaggle source, VirusTotal, architecture incl. SQLite
 storage, tech stack, workflow, real project team/instructor,
-limitations and future scope).
+limitations and future scope). Phase 6: final integration/QA pass
+(model-artifact validation, navigation guard; see QA_REPORT.md).
 
 - Local ML: Random Forest (primary) + Logistic Regression (baseline),
   four categories -- benign, defacement, phishing, malware.
@@ -106,12 +107,30 @@ def load_artifacts():
             problems.append(f"{label.split(' (')[0]} model file ({filename}) is not present.")
             continue
         try:
-            models[label] = joblib.load(path)
+            model = joblib.load(path)
         except Exception:
             problems.append(
                 f"The {label.split(' (')[0]} model file ({filename}) could not be loaded. "
                 "It may be corrupt or saved with different library versions; retrain to replace it."
             )
+            continue
+        # Phase 6 QA: a stale/foreign artifact whose classes are not the
+        # four label ids (0=benign, 1=defacement, 2=phishing, 3=malware)
+        # would crash or silently mislabel predictions. Reject it with a
+        # clear problem instead of trusting it.
+        classes = getattr(model, "classes_", None)
+        if classes is not None:
+            try:
+                class_ids = {int(c) for c in classes}
+            except (TypeError, ValueError):
+                class_ids = set()
+            if class_ids != {0, 1, 2, 3}:
+                problems.append(
+                    f"The {label.split(' (')[0]} model file ({filename}) does not "
+                    "match the four PHISHGUARD AI categories; retrain to replace it."
+                )
+                continue
+        models[label] = model
     metrics = None
     if METRICS_PATH.exists():
         try:
@@ -148,8 +167,15 @@ def get_virustotal_api_key():
 def predict_with_model(model, vector):
     """Return (category, {category: probability}) for one loaded model."""
     prediction = int(model.predict(vector)[0])
+    if not 0 <= prediction < len(CATEGORY_NAMES):
+        raise ValueError(
+            f"Model returned unknown class id {prediction}; retrain the model.")
     raw = model.predict_proba(vector)[0]
     classes = [int(c) for c in getattr(model, "classes_", range(len(raw)))]
+    if len(classes) != len(raw):
+        raise ValueError(
+            "Model probability output does not match its class list; "
+            "retrain the model.")
     probs = {
         CATEGORY_NAMES[cls]: float(raw[i])
         for i, cls in enumerate(classes) if 0 <= cls < len(CATEGORY_NAMES)
@@ -750,8 +776,14 @@ def render_scanner(models, metrics, problems):
             st.session_state["scan_error"] = error_message
         else:
             st.session_state["scan_error"] = None
-            st.session_state["last_scan"] = run_scan(
-                url.strip(), models, primary_short, vt_enabled)
+            try:
+                st.session_state["last_scan"] = run_scan(
+                    url.strip(), models, primary_short, vt_enabled)
+            except ValueError as exc:
+                # Phase 6 QA: a broken model artifact surfaces as a clear
+                # scan error, never a crash or a stale previous result.
+                st.session_state["last_scan"] = None
+                st.session_state["scan_error"] = str(exc)
 
     if st.session_state.get("scan_error"):
         st.error(st.session_state["scan_error"])
@@ -1561,6 +1593,10 @@ ui.inject_css()
 models, metrics, problems = load_artifacts()
 vt_configured = get_virustotal_api_key() is not None
 st.session_state.setdefault("page", "dashboard")
+# Phase 6 QA: an unknown/stale page key must fall back to the dashboard
+# consistently (sidebar highlight, top bar, and rendered page agree).
+if st.session_state["page"] not in {key for key, _label, _icon in ui.NAV_ITEMS}:
+    st.session_state["page"] = "dashboard"
 active_page = st.session_state["page"]
 
 model_summary = (

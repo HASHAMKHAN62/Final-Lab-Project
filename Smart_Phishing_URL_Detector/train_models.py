@@ -1,6 +1,4 @@
 import json
-import os
-import re
 from pathlib import Path
 
 import joblib
@@ -15,9 +13,6 @@ from sklearn.metrics import (
     classification_report,
     confusion_matrix,
     f1_score,
-    precision_recall_fscore_support,
-    precision_score,
-    recall_score,
 )
 from sklearn.model_selection import (
     StratifiedKFold,
