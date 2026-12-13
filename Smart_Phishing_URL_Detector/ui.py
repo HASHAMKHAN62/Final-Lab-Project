@@ -10,7 +10,10 @@ feature importance, cross-validation, dataset split, insights), all
 derived from the real ``metrics.json`` passed in by the caller. Phase 4
 adds the Scan History helpers (session-record normalisation, search /
 filter / sort, summary counts, CSV export, detail extraction) operating
-only on the in-session records passed in by the caller.
+only on the in-session records passed in by the caller. Phase 5 adds
+the About Project helpers (headline stats, category/model cards,
+architecture flow, module map, tech stack, group members, limitations),
+all derived from the metrics dict passed in.
 
 This module is presentation-only. It contains no detection logic and never
 touches models, metrics files, or API keys -- callers pass in plain values
@@ -1338,6 +1341,458 @@ def history_row_html(entry):
 # Global CSS
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# Phase 5: About Project helpers (pure, unit-tested)
+#
+# Everything numeric here is derived from the metrics dict passed in by
+# app.py (the real models/metrics.json). Missing/malformed metrics yield
+# honest "not available" values instead of invented numbers.
+# ---------------------------------------------------------------------------
+
+CATEGORY_DEFINITIONS = {
+    "benign": "Legitimate, everyday web addresses with no strong "
+              "malicious pattern in the URL itself.",
+    "defacement": "Pages whose content was altered by an attacker, "
+                  "often to display a message or propaganda.",
+    "phishing": "Fraudulent pages that imitate trusted services to "
+                "steal credentials, payment details, or personal data.",
+    "malware": "Addresses that distribute malicious software, such as "
+               "drive-by downloads or trojan payloads.",
+}
+
+CATEGORY_ICONS = {
+    "benign": "check",
+    "defacement": "deface",
+    "phishing": "alert",
+    "malware": "bug",
+}
+
+PROJECT_OBJECTIVES = [
+    ("shield", "Detect without visiting",
+     "Classify suspicious URLs from their lexical structure alone, so a "
+     "dangerous link never has to be opened to be assessed."),
+    ("analytics", "Compare two ML approaches",
+     "Benchmark a Logistic Regression baseline against a Random Forest "
+     "on the same held-out test set with identical features."),
+    ("radar", "External second opinion",
+     "Cross-check local predictions against VirusTotal vendor "
+     "intelligence, shown separately and never merged into an ML label."),
+    ("scanner", "Explainable hybrid verdict",
+     "Present both signals with probabilities and vendor counts, and "
+     "flag disagreements instead of hiding them."),
+    ("check", "Safe educational screening",
+     "Give students and users a fast, honest screening signal with "
+     "clear limitations — not a replacement for browsing security."),
+]
+
+ARCHITECTURE_STEPS = [
+    ("link", "URL input", "User pastes a URL or picks a sample; "
+     "the address is never visited or downloaded."),
+    ("check", "Validation", "Only http/https URLs and bare domains "
+     "are accepted; malformed input is rejected with an explanation."),
+    ("scanner", "Lexical features", "11 features are extracted from "
+     "the canonicalised URL string (features.py)."),
+    ("analytics", "ML classification", "Random Forest (primary) and "
+     "Logistic Regression (baseline) predict one of four categories "
+     "with class probabilities."),
+    ("radar", "VirusTotal lookup", "An existing VirusTotal report is "
+     "looked up (API v3, lookup only, cached for one hour)."),
+    ("shield", "Hybrid assessment", "Both signals are combined into "
+     "an explained verdict; conflicts are flagged, unknown is never "
+     "labelled safe."),
+    ("history", "Report & history", "The full report is shown and "
+     "kept in session-only scan history with search and CSV export."),
+]
+
+MODULE_MAP = [
+    ("app.py", "Streamlit shell and pages: dashboard, scanner, "
+     "analytics, history, about."),
+    ("ui.py", "PHISHGUARD AI theme, components, and pure display "
+     "helpers. Presentation only."),
+    ("features.py", "URL validation, canonicalisation, and the 11 "
+     "lexical features shared by training and prediction."),
+    ("threat_intel.py", "VirusTotal API v3 lookup, response parsing, "
+     "error/rate-limit handling, in-memory cache."),
+    ("hybrid_detector.py", "Pure rules combining ML predictions with "
+     "the VirusTotal result into an explained assessment."),
+    ("train_models.py", "Dataset cleaning, training, evaluation, "
+     "plots, metrics.json, and the verification report."),
+]
+
+TECH_STACK = [
+    ("Python", "Application and ML code"),
+    ("Streamlit", "Interactive web interface"),
+    ("scikit-learn", "Logistic Regression & Random Forest"),
+    ("Pandas", "Dataset handling"),
+    ("NumPy", "Numerical arrays"),
+    ("Matplotlib", "Evaluation charts"),
+    ("Seaborn", "Training plots"),
+    ("Joblib", "Model persistence"),
+    ("Requests", "VirusTotal HTTP calls"),
+    ("VirusTotal API v3", "External threat intelligence"),
+]
+
+LIMITATIONS = [
+    "Lexical features only: no page content, WHOIS/domain age, DNS, "
+    "or TLS inspection, so shortened or dynamically generated URLs "
+    "may evade detection.",
+    "Predictions are probabilistic. A benign verdict is a screening "
+    "result, not a guarantee of safety.",
+    "Dataset label noise and class imbalance (benign URLs dominate) "
+    "affect performance, especially for the Logistic Regression "
+    "baseline's phishing recall.",
+    "The random stratified split can place same-domain URL variants "
+    "in both train and test sets, so held-out accuracy may be "
+    "somewhat optimistic; a domain-group split is future work.",
+    "VirusTotal only knows URLs vendors have already analysed: no "
+    "report means unknown, not safe, and an API failure or rate "
+    "limit never counts as benign.",
+    "Scan history is session-only by design and clears when the "
+    "browser session ends; nothing is persisted to disk.",
+    "Educational use only — never use this as the sole protection "
+    "against fraud, malware, or credential theft.",
+]
+
+
+def about_stats(metrics):
+    """Headline About numbers from metrics.json, or honest Nones.
+
+    Always returns a dict; numeric fields are None when metrics are
+    missing/malformed so the page can show "not available" instead of
+    inventing values. Feature/category counts are structural facts of
+    the project (11 features, 4 categories), not metrics.
+    """
+    stats = {
+        "dataset_size": None,
+        "original_size": None,
+        "duplicates_removed": None,
+        "training_size": None,
+        "test_size": None,
+        "best_model": None,
+        "accuracy": None,
+        "macro_f1": None,
+        "phishing_recall": None,
+        "phishing_precision": None,
+        "feature_count": len(FEATURE_ORDER),
+        "category_count": len(CATEGORY_ORDER),
+        "metrics_available": False,
+    }
+    if not isinstance(metrics, dict):
+        return stats
+    dataset = metrics.get("dataset")
+    if isinstance(dataset, dict):
+        stats["dataset_size"] = _safe_int(dataset.get("final_usable_records"))
+        stats["original_size"] = _safe_int(dataset.get("total_original_records"))
+        stats["duplicates_removed"] = _safe_int(dataset.get("removed_duplicates"))
+    training = metrics.get("training")
+    if isinstance(training, dict):
+        stats["training_size"] = _safe_int(training.get("training_samples"))
+        stats["test_size"] = _safe_int(training.get("testing_samples"))
+    kpis = headline_kpis(metrics)
+    if kpis:
+        stats.update({
+            "best_model": kpis.get("best_model"),
+            "accuracy": kpis.get("accuracy"),
+            "macro_f1": kpis.get("macro_f1"),
+            "phishing_recall": kpis.get("phishing_recall"),
+            "phishing_precision": kpis.get("phishing_precision"),
+            "metrics_available": True,
+        })
+        if stats["dataset_size"] is None:
+            stats["dataset_size"] = kpis.get("dataset_size")
+        if stats["training_size"] is None:
+            stats["training_size"] = kpis.get("training_size")
+        if stats["test_size"] is None:
+            stats["test_size"] = kpis.get("test_size")
+    return stats
+
+
+def category_cards_data(metrics):
+    """Four category cards: definition, colour, dataset count/share."""
+    distribution = {
+        name: (count, share)
+        for name, count, share in dataset_distribution(metrics)
+    }
+    cards = []
+    for name in CATEGORY_ORDER:
+        count, share = distribution.get(name, (None, None))
+        cards.append({
+            "category": name,
+            "label": CATEGORY_LABELS[name],
+            "color": CATEGORY_COLORS[name],
+            "icon": CATEGORY_ICONS[name],
+            "definition": CATEGORY_DEFINITIONS[name],
+            "count": count,
+            "share": share,
+        })
+    return cards
+
+
+_MODEL_DESCRIPTIONS = {
+    "Random Forest": (
+        "Primary model. An ensemble of 100 decision trees "
+        "(random_state=42) that captures non-linear interactions "
+        "between lexical features; the scanner default when available."
+    ),
+    "Logistic Regression": (
+        "Baseline model. A linear classifier behind a StandardScaler "
+        "pipeline. Kept for comparison: it misses most phishing URLs, "
+        "which is exactly why it is never the default."
+    ),
+}
+
+
+def model_cards_data(metrics):
+    """Per-model About cards with real headline metrics (or Nones)."""
+    cards = []
+    for name in ANALYTICS_MODEL_ORDER:
+        result = _evaluation(metrics).get(name) or {}
+        macro = _class_metrics(metrics, name, "macro avg")
+        phishing = _class_metrics(metrics, name, "phishing")
+        cards.append({
+            "model": name,
+            "role": MODEL_ROLES.get(name, ""),
+            "description": _MODEL_DESCRIPTIONS.get(name, ""),
+            "accuracy": _safe_float(result.get("test_accuracy")),
+            "macro_f1": _safe_float(
+                macro.get("f1-score", macro.get("macro F1"))),
+            "phishing_recall": _safe_float(
+                result.get("phishing_recall", phishing.get("recall"))),
+            "phishing_precision": _safe_float(phishing.get("precision")),
+            "available": bool(result),
+        })
+    return cards
+
+
+def dataset_facts(metrics):
+    """Ordered (label, value) dataset facts; values are display strings."""
+    stats = about_stats(metrics)
+    def count(value):
+        return format_count(value) if value is not None else "Not available"
+    facts = [
+        ("Source file", "malicious_phish.csv (Kaggle malicious URLs dataset)"),
+        ("Original records", count(stats["original_size"])),
+        ("After cleaning", count(stats["dataset_size"])),
+        ("Duplicate URLs removed", count(stats["duplicates_removed"])),
+        ("Training samples", count(stats["training_size"])),
+        ("Held-out test samples", count(stats["test_size"])),
+        ("Split", "Stratified 80/20, zero train/test URL overlap"),
+        ("Cross-validation", "3-fold stratified, training set only"),
+    ]
+    distribution = dataset_distribution(metrics)
+    if distribution:
+        largest = max(distribution, key=lambda row: row[1])
+        smallest = min(distribution, key=lambda row: row[1])
+        if smallest[1] > 0:
+            facts.append((
+                "Class imbalance",
+                f"{CATEGORY_LABELS[largest[0]]} outnumbers "
+                f"{CATEGORY_LABELS[smallest[0]]} about "
+                f"{largest[1] / smallest[1]:.1f} to 1",
+            ))
+    return facts
+
+
+def _info_card_html(icon, title, text, accent=None):
+    accent = accent or COLORS["accent"]
+    return (
+        '<div class="pg-card pg-about-card">'
+        f'<div class="pg-stat-icon" style="color:{accent}">'
+        f"{icon_svg(icon, size=20, color=accent)}</div>"
+        f'<div class="pg-about-card-title">{html.escape(str(title))}</div>'
+        f'<div class="pg-about-card-text">{html.escape(str(text))}</div>'
+        "</div>"
+    )
+
+
+def hero_html(stats):
+    """About hero panel with real headline stats (or honest fallback)."""
+    stats = stats or {}
+    if stats.get("metrics_available"):
+        strip = (
+            f"{format_count(stats.get('dataset_size'))} cleaned URLs · "
+            f"{html.escape(str(stats.get('best_model') or 'Best model'))} "
+            f"{format_percent(stats.get('accuracy'))} accuracy · "
+            f"{format_percent(stats.get('phishing_recall'))} phishing recall · "
+            f"{stats.get('feature_count', 11)} lexical features · "
+            f"{stats.get('category_count', 4)} categories"
+        )
+    else:
+        strip = (
+            "Evaluation metrics are not available yet — run "
+            "python train_models.py to generate models/metrics.json. "
+            f"{stats.get('feature_count', 11)} lexical features · "
+            f"{stats.get('category_count', 4)} categories"
+        )
+    return (
+        '<div class="pg-hero">'
+        '<div class="pg-hero-brand">'
+        + shield_logo_svg(58)
+        + "<div>"
+        + f'<div class="pg-hero-name">PHISHGUARD <span>AI</span></div>'
+        + f'<div class="pg-hero-sub">{html.escape(APP_SUBTITLE)}</div>'
+        + "</div></div>"
+        '<p class="pg-hero-text">A hybrid detection platform built for '
+        "the AI Lab at COMSATS University Islamabad, Abbottabad Campus. "
+        "Local machine learning classifies a URL as benign, defacement, "
+        "phishing, or malware from its lexical structure alone — the "
+        "address is never visited — and an optional VirusTotal lookup "
+        "adds external vendor intelligence as a second opinion. Both "
+        "signals are shown separately, and disagreements are flagged "
+        "instead of hidden.</p>"
+        f'<div class="pg-hero-strip">{strip}</div>'
+        "</div>"
+    )
+
+
+def objectives_html(objectives=None):
+    cards = "".join(
+        _info_card_html(icon, title, text)
+        for icon, title, text in (objectives or PROJECT_OBJECTIVES)
+    )
+    return f'<div class="pg-about-grid">{cards}</div>'
+
+
+def category_cards_html(cards):
+    parts = []
+    for card in cards or []:
+        if card.get("count") is not None:
+            meta = (
+                f"{format_count(card['count'])} URLs · "
+                f"{format_percent(card.get('share'))} of dataset"
+            )
+        else:
+            meta = "Dataset count not available"
+        parts.append(
+            '<div class="pg-card pg-about-card" '
+            f'style="border-top:3px solid {card["color"]}">'
+            f'<div class="pg-stat-icon" style="color:{card["color"]}">'
+            f"{icon_svg(card['icon'], size=20, color=card['color'])}</div>"
+            f'<div class="pg-about-card-title" style="color:{card["color"]}">'
+            f"{html.escape(card['label'])}</div>"
+            f'<div class="pg-about-card-text">{html.escape(card["definition"])}</div>'
+            f'<div class="pg-about-card-meta">{html.escape(meta)}</div>'
+            "</div>"
+        )
+    return f'<div class="pg-about-grid">{"".join(parts)}</div>'
+
+
+def model_cards_html(cards):
+    parts = []
+    for card in cards or []:
+        if card.get("available"):
+            metrics_line = (
+                f"Accuracy {format_percent(card.get('accuracy'))} · "
+                f"Macro F1 {format_percent(card.get('macro_f1'))} · "
+                f"Phishing recall {format_percent(card.get('phishing_recall'))} · "
+                f"Phishing precision {format_percent(card.get('phishing_precision'))}"
+            )
+        else:
+            metrics_line = "Evaluation metrics not available — retrain to generate them."
+        parts.append(
+            '<div class="pg-card pg-about-card">'
+            f'<div class="pg-model-role">{html.escape(card.get("role", ""))}</div>'
+            f'<div class="pg-about-card-title">{html.escape(card["model"])}</div>'
+            f'<div class="pg-about-card-text">{html.escape(card["description"])}</div>'
+            f'<div class="pg-about-card-meta">{html.escape(metrics_line)}</div>'
+            "</div>"
+        )
+    return f'<div class="pg-about-grid pg-about-grid-2">{"".join(parts)}</div>'
+
+
+def feature_chips_html():
+    chips = "".join(
+        f'<span class="pg-chip">{html.escape(FEATURE_LABELS[name])}</span>'
+        for name in FEATURE_ORDER
+    )
+    return f'<div class="pg-chip-row">{chips}</div>'
+
+
+def architecture_html(steps=None):
+    parts = []
+    for index, (icon, title, text) in enumerate(steps or ARCHITECTURE_STEPS):
+        if index:
+            parts.append('<div class="pg-arch-arrow" aria-hidden="true">→</div>')
+        parts.append(
+            '<div class="pg-arch-step">'
+            f'<div class="pg-stat-icon">{icon_svg(icon, size=20, color=COLORS["accent"])}</div>'
+            f'<div class="pg-arch-title">{html.escape(title)}</div>'
+            f'<div class="pg-arch-text">{html.escape(text)}</div>'
+            "</div>"
+        )
+    return f'<div class="pg-arch">{"".join(parts)}</div>'
+
+
+def module_map_html(modules=None):
+    rows = "".join(
+        "<tr>"
+        f'<td class="pg-table-label">{html.escape(name)}</td>'
+        f"<td>{html.escape(role)}</td>"
+        "</tr>"
+        for name, role in (modules or MODULE_MAP)
+    )
+    return (
+        '<div class="pg-table-wrap"><table class="pg-table">'
+        "<thead><tr><th>Module</th><th>Role</th></tr></thead>"
+        f"<tbody>{rows}</tbody></table></div>"
+    )
+
+
+def dataset_facts_html(facts):
+    rows = "".join(
+        "<tr>"
+        f'<td class="pg-table-label">{html.escape(str(label))}</td>'
+        f"<td>{html.escape(str(value))}</td>"
+        "</tr>"
+        for label, value in (facts or [])
+    )
+    return (
+        '<div class="pg-table-wrap"><table class="pg-table">'
+        "<thead><tr><th>Item</th><th>Detail</th></tr></thead>"
+        f"<tbody>{rows}</tbody></table></div>"
+    )
+
+
+def tech_stack_html(stack=None):
+    cards = "".join(
+        _info_card_html("analytics", name, role)
+        for name, role in (stack or TECH_STACK)
+    )
+    return f'<div class="pg-about-grid pg-about-grid-tech">{cards}</div>'
+
+
+def group_members_html(members):
+    """Member cards from a list of {name, role} dicts (escaped)."""
+    parts = []
+    for member in members or []:
+        if isinstance(member, dict):
+            name = member.get("name", "")
+            role = member.get("role", "")
+        else:
+            name, role = str(member), ""
+        parts.append(
+            '<div class="pg-card pg-about-card pg-member">'
+            f'<div class="pg-stat-icon">{icon_svg("shield", size=20, color=COLORS["accent"])}</div>'
+            f'<div class="pg-about-card-title">{html.escape(str(name))}</div>'
+            f'<div class="pg-about-card-text">{html.escape(str(role))}</div>'
+            "</div>"
+        )
+    if not parts:
+        return empty_state_html(
+            "Group members not listed yet",
+            "Add names to GROUP_MEMBERS in app.py to show the team here.")
+    return f'<div class="pg-about-grid">{"".join(parts)}</div>'
+
+
+def limitations_html(items=None):
+    bullets = "".join(
+        f"<li>{html.escape(str(item))}</li>"
+        for item in (items or LIMITATIONS)
+    )
+    return f'<div class="pg-panel pg-insights"><ul>{bullets}</ul></div>'
+
+
+
 def global_css():
     c = COLORS
     return f"""
@@ -1553,6 +2008,43 @@ def global_css():
   .pg-privacy {{ border: 1px solid {c["border"]}; background: {c["panel"]};
     border-radius: 12px; padding: 12px 16px; color: {c["text_secondary"]};
     font-size: .86rem; line-height: 1.6; margin-bottom: 14px; }}
+
+  /* Phase 5: About Project */
+  .pg-hero {{ background: {c["panel"]}; border: 1px solid {c["border"]};
+    border-top: 3px solid {c["accent"]}; border-radius: 16px;
+    padding: 22px 24px; margin-bottom: 18px; }}
+  .pg-hero-brand {{ display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }}
+  .pg-hero-name {{ font-size: 1.7rem; font-weight: 850; letter-spacing: .03em;
+    color: {c["text"]}; line-height: 1.15; }}
+  .pg-hero-name span {{ color: {c["accent"]}; }}
+  .pg-hero-sub {{ font-size: .92rem; color: {c["text_secondary"]}; margin-top: 3px; }}
+  .pg-hero-text {{ font-size: .95rem; color: {c["text_secondary"]};
+    line-height: 1.7; margin: 14px 0 0; max-width: 880px; }}
+  .pg-hero-strip {{ margin-top: 16px; padding-top: 14px;
+    border-top: 1px solid {c["border"]}; font-size: .88rem; font-weight: 700;
+    color: {c["text"]}; line-height: 1.6; }}
+  .pg-about-grid {{ display: grid; gap: 12px; margin-bottom: 14px;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }}
+  .pg-about-grid-2 {{ grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }}
+  .pg-about-grid-tech {{ grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }}
+  .pg-about-card-title {{ font-size: 1rem; font-weight: 800; color: {c["text"]};
+    margin-bottom: 6px; }}
+  .pg-about-card-text {{ font-size: .88rem; color: {c["text_secondary"]};
+    line-height: 1.6; }}
+  .pg-about-card-meta {{ font-size: .82rem; font-weight: 700; color: {c["text"]};
+    margin-top: 12px; padding-top: 10px; border-top: 1px solid {c["border"]};
+    line-height: 1.6; }}
+  .pg-chip-row {{ display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 14px; }}
+  .pg-arch {{ display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap;
+    margin-bottom: 14px; }}
+  .pg-arch-step {{ flex: 1 1 140px; background: {c["card"]};
+    border: 1px solid {c["border"]}; border-radius: 12px; padding: 14px; }}
+  .pg-arch-arrow {{ align-self: center; color: {c["accent"]};
+    font-size: 1.15rem; font-weight: 800; }}
+  .pg-arch-title {{ font-weight: 800; color: {c["text"]}; font-size: .92rem;
+    margin-bottom: 5px; }}
+  .pg-arch-text {{ font-size: .82rem; color: {c["text_secondary"]}; line-height: 1.55; }}
+  .pg-member {{ text-align: left; }}
   @media (max-width: 760px) {{
     .pg-topbar-title {{ font-size: 1.2rem; }}
     .pg-stat-value {{ font-size: 1.55rem; }}

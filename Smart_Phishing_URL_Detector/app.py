@@ -8,8 +8,10 @@ per-class performance, dark confusion matrices, feature importance,
 cross-validation, dataset split, and data-derived insights -- all from
 the real models/metrics.json). Phase 4: the Scan History page (session-
 only records with search, category/VirusTotal filters, sorting, stored
-report detail, clear, and CSV export). The about page keeps its existing
-content under the shell; its redesign is a later phase.
+report detail, clear, and CSV export). Phase 5: the About Project page
+(hero with real headline stats, objectives, dataset, categories, models,
+VirusTotal integration, architecture flow, module map, tech stack,
+group members, limitations).
 
 - Local ML: Random Forest (primary) + Logistic Regression (baseline),
   four categories -- benign, defacement, phishing, malware.
@@ -71,6 +73,20 @@ VT_STATUS_LABELS = {
     "invalid_url": "Invalid URL",
     "skipped": "Skipped (external check off)",
 }
+
+
+# ---------------------------------------------------------------------------
+# Group members shown on the About Project page.
+# EDIT ME: replace the placeholders below with the real team names and
+# roles (add or remove entries as needed). No other code change is
+# required; the About page renders one card per entry.
+# ---------------------------------------------------------------------------
+GROUP_MEMBERS = [
+    {"name": "Group Member 1", "role": "—"},
+    {"name": "Group Member 2", "role": "—"},
+    {"name": "Group Member 3", "role": "—"},
+    {"name": "Group Member 4", "role": "—"},
+]
 
 
 @st.cache_resource
@@ -1226,61 +1242,131 @@ def render_history(metrics):
 
 
 
-def render_about():
-    st.markdown(f"""
-### {ui.APP_NAME}
-{ui.APP_SUBTITLE}. A hybrid detection platform built for the AI Lab at
-COMSATS University Islamabad, Abbottabad Campus: local machine learning
-classifies URLs into **benign**, **defacement**, **phishing**, and
-**malware**, and an optional VirusTotal lookup adds external threat
-intelligence as a second opinion.
+def render_about(metrics):
+    """Phase 5 About Project page. Presentation only; numbers come from
+    the real metrics.json passed in (honest fallback when missing)."""
+    stats = ui.about_stats(metrics)
 
-### Dataset preprocessing
-Missing URL/category values, unexpected categories, empty URL strings, and duplicate URLs are removed.
-The four retained categories are normalized and mapped to labels 0-3.
+    st.markdown(ui.hero_html(stats), unsafe_allow_html=True)
+    ui.render_stat_cards([
+        ui.stat_card_html(
+            "link", "Cleaned URLs",
+            ui.format_count(stats["dataset_size"]) if stats["dataset_size"] else "—",
+            "After cleaning and de-duplication" if stats["dataset_size"]
+            else "Metrics not available — retrain to generate",
+            accent=ui.COLORS["accent"]),
+        ui.stat_card_html(
+            "analytics", f"{stats['best_model'] or 'Best model'} accuracy",
+            ui.format_percent(stats["accuracy"]),
+            "Held-out test set", accent=ui.COLORS["success"]),
+        ui.stat_card_html(
+            "alert", "Phishing recall",
+            ui.format_percent(stats["phishing_recall"]),
+            "Share of phishing URLs caught", accent=ui.COLORS["danger"]),
+        ui.stat_card_html(
+            "scanner", "Lexical features",
+            str(stats["feature_count"]),
+            f"Across {stats['category_count']} categories, no page visit",
+            accent=ui.COLORS["accent_secondary"]),
+    ])
 
-### Feature engineering
-The scanner uses exactly 11 lexical URL features. The feature order is fixed across training and prediction.
-URLs are canonicalised before counting: the scheme is stripped and recorded only as the `is_https`
-feature, so `https://example.com/login` and `example.com/login` produce the same features apart from
-`is_https`. This keeps app input consistent with the scheme-less URLs in the training dataset.
-Only http/https URLs and bare domains are accepted; other schemes and malformed input are rejected.
+    st.markdown(ui.section_header_html(
+        "Project objectives",
+        "What PHISHGUARD AI is built to do, and what it deliberately "
+        "does not claim."), unsafe_allow_html=True)
+    st.markdown(ui.objectives_html(), unsafe_allow_html=True)
 
-### Model selection
-Logistic Regression uses StandardScaler. Random Forest uses 100 trees with random_state=42.
-Both use the same stratified 80/20 split. Random Forest is the scanner default when available;
-Logistic Regression is a baseline with poor phishing recall. Model files are not committed to git,
-so a fresh clone runs with the shipped baseline only until `python train_models.py` is run.
+    st.markdown(ui.section_header_html(
+        "Dataset",
+        "Kaggle malicious URLs dataset (malicious_phish.csv), cleaned "
+        "and split before training."), unsafe_allow_html=True)
+    st.markdown(ui.dataset_facts_html(ui.dataset_facts(metrics)),
+                unsafe_allow_html=True)
+    st.caption(
+        "Cleaning removes missing URL/category values, unexpected "
+        "categories, empty URL strings, and duplicate URLs. URLs are "
+        "canonicalised before feature counting: the scheme is stripped "
+        "and recorded only as the is_https feature, so "
+        "https://example.com/login and example.com/login produce the "
+        "same features apart from is_https — matching the scheme-less "
+        "URLs in the training data.")
 
-### Evaluation strategy
-The held-out test set is evaluated with accuracy, precision, recall, F1, classification reports,
-confusion matrices, and phishing recall. Three-fold stratified cross-validation is training-only.
+    st.markdown(ui.section_header_html(
+        "Four classification categories",
+        "Every scanned URL is classified into exactly one of these."),
+        unsafe_allow_html=True)
+    st.markdown(ui.category_cards_html(ui.category_cards_data(metrics)),
+                unsafe_allow_html=True)
 
-### External threat intelligence (VirusTotal)
-Optionally, the scanner looks up an existing VirusTotal report for the URL
-(API v3, lookup only: the URL is never submitted for scanning and never
-visited). Vendor detections are shown separately from the ML categories --
-VirusTotal does not use the benign/defacement/phishing/malware labels -- and
-the Hybrid Analysis section explains agreements and conflicts. A missing
-report means "unknown", not safe, and an API failure never counts as benign.
-The API key is read from `.streamlit/secrets.toml` or the
-`VIRUSTOTAL_API_KEY` environment variable and is never committed or shown.
+    st.markdown(ui.section_header_html(
+        "Machine learning models",
+        "Both models use the same 11 lexical features and the same "
+        "stratified 80/20 split; evaluation uses accuracy, precision, "
+        "recall, F1, confusion matrices, and phishing recall, with "
+        "3-fold stratified cross-validation on the training set."),
+        unsafe_allow_html=True)
+    st.markdown(ui.model_cards_html(ui.model_cards_data(metrics)),
+                unsafe_allow_html=True)
+    st.markdown(ui.section_header_html(
+        "Lexical features",
+        "Extracted from the URL string only — the page is never fetched."),
+        unsafe_allow_html=True)
+    st.markdown(ui.feature_chips_html(), unsafe_allow_html=True)
+    st.caption(
+        "Model files are not committed to git, so a fresh clone runs "
+        "with the shipped Logistic Regression baseline only until "
+        "python train_models.py is run.")
 
-### Technology stack
-Python · Streamlit · scikit-learn · pandas · NumPy · Matplotlib · Seaborn ·
-Joblib · VirusTotal API v3
+    st.markdown(ui.section_header_html(
+        "VirusTotal integration",
+        "External threat intelligence as a second opinion, kept "
+        "separate from the ML categories."), unsafe_allow_html=True)
+    st.markdown(
+        '<div class="pg-panel pg-insights"><ul>'
+        "<li>Lookup only: the scanner queries an existing VirusTotal "
+        "report (API v3). The URL is never submitted for scanning and "
+        "never visited by the app.</li>"
+        "<li>Vendor results are reported as malicious / suspicious / "
+        "harmless / undetected counts. VirusTotal does not use the "
+        "benign/defacement/phishing/malware labels, so its result is "
+        "never forced into an ML category.</li>"
+        "<li>Hybrid assessment: a VirusTotal threat against a benign "
+        "ML prediction is flagged as a conflict; a clean report does "
+        "not override an ML warning; no report means unknown, not "
+        "safe; an API failure or rate limit never counts as benign.</li>"
+        "<li>Results are cached in memory for one hour to respect "
+        "free-tier rate limits, and the check can be turned off in "
+        "the scanner. ML predictions work fully offline without it.</li>"
+        "<li>The API key is read from .streamlit/secrets.toml "
+        "([VIRUSTOTAL] API_KEY) or the VIRUSTOTAL_API_KEY environment "
+        "variable. secrets.toml is gitignored; the key is never "
+        "committed, hardcoded, or shown in the interface.</li>"
+        "</ul></div>",
+        unsafe_allow_html=True)
 
-### Limitations
-- Lexical features do not prove malicious intent.
-- Dataset label noise and class imbalance may affect performance.
-- Shortened or dynamically generated URLs may evade detection.
-- Current page content is not evaluated, and VirusTotal only knows URLs
-  that vendors have already analysed.
+    st.markdown(ui.section_header_html(
+        "System architecture",
+        "From pasted URL to explained hybrid report."), unsafe_allow_html=True)
+    st.markdown(ui.architecture_html(), unsafe_allow_html=True)
+    st.markdown(ui.module_map_html(), unsafe_allow_html=True)
 
-### Responsible use
-Use predictions only as an educational screening signal. Do not use them as sole protection
-against fraud, malware, credential theft, or other harm.
-""")
+    st.markdown(ui.section_header_html(
+        "Technology stack",
+        "Only what the project actually uses."), unsafe_allow_html=True)
+    st.markdown(ui.tech_stack_html(), unsafe_allow_html=True)
+
+    st.markdown(ui.section_header_html(
+        "Group members",
+        "AI Lab, COMSATS University Islamabad, Abbottabad Campus. "
+        "Edit GROUP_MEMBERS at the top of app.py to list the team."),
+        unsafe_allow_html=True)
+    st.markdown(ui.group_members_html(GROUP_MEMBERS), unsafe_allow_html=True)
+
+    st.markdown(ui.section_header_html(
+        "Limitations & responsible use",
+        "Stated plainly, because a screening tool is only useful if "
+        "its limits are known."), unsafe_allow_html=True)
+    st.markdown(ui.limitations_html(), unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1314,6 +1400,6 @@ elif active_page == "analytics":
 elif active_page == "history":
     render_history(metrics)
 elif active_page == "about":
-    render_about()
+    render_about(metrics)
 else:
     render_dashboard(metrics, vt_configured)

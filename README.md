@@ -39,7 +39,13 @@ navigation:
   assessment, extracted features — viewed from the session record, never
   re-run), clear-history, and user-initiated CSV export of the filtered
   history.
-- **About Project** — methodology, dataset, architecture, and limitations.
+- **About Project** — project introduction with real headline stats,
+  objectives, dataset details, the four categories, both ML models and
+  the 11 lexical features, VirusTotal/hybrid explanation, architecture
+  flow and module map, technology stack, group members, and
+  limitations/responsible use. To list the team, edit `GROUP_MEMBERS`
+  at the top of `Smart_Phishing_URL_Detector/app.py` (placeholder
+  entries ship by default; no other code change is needed).
 
 Presentation code lives in `Smart_Phishing_URL_Detector/ui.py` and the
 dark theme tokens in `Smart_Phishing_URL_Detector/.streamlit/config.toml`;
