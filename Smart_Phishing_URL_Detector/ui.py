@@ -3,7 +3,11 @@
 Phase 1: branding, global dark theme, sidebar navigation, top bar,
 dashboard cards/panels, and empty states. Phase 2 adds the URL Threat
 Scanner components (model cards, probability bars, VirusTotal summary,
-hybrid assessment banner, feature grid) and their pure helpers.
+hybrid assessment banner, feature grid) and their pure helpers. Phase 3
+adds the Model Analytics data-preparation helpers and tables (headline
+KPIs, model comparison, per-class performance, confusion matrices,
+feature importance, cross-validation, dataset split, insights), all
+derived from the real ``metrics.json`` passed in by the caller.
 
 This module is presentation-only. It contains no detection logic and never
 touches models, metrics files, or API keys -- callers pass in plain values
@@ -539,6 +543,474 @@ def scan_result_is_current(result, current_url):
 
 
 # ---------------------------------------------------------------------------
+# Phase 3 Model Analytics helpers (pure, unit-tested)
+#
+# Everything below derives display data from the real metrics.json dict
+# passed in by app.py. Missing/malformed sections yield empty results
+# (None / []) instead of raising, so the analytics page can show an
+# honest unavailable state without affecting other pages. No number is
+# hard-coded here: insights are computed from the metrics at runtime.
+# ---------------------------------------------------------------------------
+
+# Display order for analytics: primary model first, baseline second.
+ANALYTICS_MODEL_ORDER = ["Random Forest", "Logistic Regression"]
+MODEL_ROLES = {
+    "Random Forest": "Primary model",
+    "Logistic Regression": "Baseline",
+}
+
+FEATURE_LABELS = {
+    "url_length": "URL length",
+    "hostname_length": "Hostname length",
+    "num_dots": "Number of dots",
+    "num_hyphens": "Number of hyphens",
+    "num_slashes": "Number of slashes",
+    "num_digits": "Number of digits",
+    "num_special_chars": "Special characters",
+    "has_at_symbol": "@ symbol present",
+    "has_ip_address": "IP address hostname",
+    "is_https": "HTTPS",
+    "suspicious_word_count": "Suspicious word count",
+}
+
+
+def _safe_float(value):
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        return None
+    return result if result == result else None  # reject NaN
+
+
+def _safe_int(value):
+    number = _safe_float(value)
+    return int(number) if number is not None else None
+
+
+def _evaluation(metrics):
+    if not isinstance(metrics, dict):
+        return {}
+    evaluation = metrics.get("evaluation")
+    return evaluation if isinstance(evaluation, dict) else {}
+
+
+def analytics_model_names(metrics):
+    """Model names present in metrics evaluation, in display order."""
+    evaluation = _evaluation(metrics)
+    ordered = [name for name in ANALYTICS_MODEL_ORDER if name in evaluation]
+    ordered += [name for name in evaluation if name not in ordered]
+    return ordered
+
+
+def analytics_available(metrics):
+    """True when at least one model has a usable classification report."""
+    for result in _evaluation(metrics).values():
+        if isinstance(result, dict) and isinstance(
+                result.get("classification_report"), dict):
+            return True
+    return False
+
+
+def _report(metrics, model_name):
+    result = _evaluation(metrics).get(model_name) or {}
+    report = result.get("classification_report")
+    return report if isinstance(report, dict) else {}
+
+
+def _class_metrics(metrics, model_name, category):
+    entry = _report(metrics, model_name).get(category)
+    return entry if isinstance(entry, dict) else {}
+
+
+def best_model_name(metrics):
+    """Model with the highest held-out accuracy, or None."""
+    best, best_accuracy = None, None
+    for name in analytics_model_names(metrics):
+        accuracy = _safe_float((_evaluation(metrics).get(name) or {}).get("test_accuracy"))
+        if accuracy is not None and (best_accuracy is None or accuracy > best_accuracy):
+            best, best_accuracy = name, accuracy
+    return best
+
+
+def headline_kpis(metrics):
+    """Headline analytics numbers from metrics.json, or None if unusable."""
+    if not analytics_available(metrics):
+        return None
+    best = best_model_name(metrics)
+    if best is None:
+        return None
+    result = _evaluation(metrics).get(best) or {}
+    macro = _class_metrics(metrics, best, "macro avg")
+    phishing = _class_metrics(metrics, best, "phishing")
+    dataset = metrics.get("dataset") if isinstance(metrics.get("dataset"), dict) else {}
+    training = metrics.get("training") if isinstance(metrics.get("training"), dict) else {}
+    return {
+        "best_model": best,
+        "accuracy": _safe_float(result.get("test_accuracy")),
+        "macro_f1": _safe_float(macro.get("f1-score", macro.get("macro F1"))),
+        "phishing_recall": _safe_float(
+            result.get("phishing_recall", phishing.get("recall"))),
+        "phishing_precision": _safe_float(phishing.get("precision")),
+        "dataset_size": _safe_int(dataset.get("final_usable_records")),
+        "training_size": _safe_int(training.get("training_samples")),
+        "test_size": _safe_int(training.get("testing_samples")),
+    }
+
+
+# (key, label, extractor, higher_is_better). Extractors take
+# (result, report) for one model and return a float or None.
+_COMPARISON_SPECS = [
+    ("accuracy", "Accuracy",
+     lambda r, rep: _safe_float(r.get("test_accuracy")), True),
+    ("macro_precision", "Macro precision",
+     lambda r, rep: _safe_float((rep.get("macro avg") or {}).get("precision")), True),
+    ("macro_recall", "Macro recall",
+     lambda r, rep: _safe_float((rep.get("macro avg") or {}).get("recall")), True),
+    ("macro_f1", "Macro F1",
+     lambda r, rep: _safe_float((rep.get("macro avg") or {}).get(
+         "f1-score", (rep.get("macro avg") or {}).get("macro F1"))), True),
+    ("weighted_f1", "Weighted F1",
+     lambda r, rep: _safe_float((rep.get("weighted avg") or {}).get("f1-score")), True),
+    ("phishing_precision", "Phishing precision",
+     lambda r, rep: _safe_float((rep.get("phishing") or {}).get("precision")), True),
+    ("phishing_recall", "Phishing recall",
+     lambda r, rep: _safe_float(r.get(
+         "phishing_recall", (rep.get("phishing") or {}).get("recall"))), True),
+    ("phishing_f1", "Phishing F1",
+     lambda r, rep: _safe_float((rep.get("phishing") or {}).get("f1-score")), True),
+    ("train_accuracy", "Training accuracy",
+     lambda r, rep: _safe_float(r.get("train_accuracy")), True),
+    ("train_test_gap", "Train–test accuracy gap",
+     lambda r, rep: (
+         _safe_float(r.get("train_accuracy")) - _safe_float(r.get("test_accuracy"))
+         if _safe_float(r.get("train_accuracy")) is not None
+         and _safe_float(r.get("test_accuracy")) is not None else None), False),
+]
+
+
+def comparison_rows(metrics):
+    """Side-by-side comparison rows with per-row winner detection.
+
+    Each row: {key, label, values: {model: float|None}, winner: model|None}.
+    ``winner`` is None on ties or when fewer than two values exist.
+    """
+    names = analytics_model_names(metrics)
+    rows = []
+    for key, label, extractor, higher_is_better in _COMPARISON_SPECS:
+        values = {}
+        for name in names:
+            result = _evaluation(metrics).get(name) or {}
+            values[name] = extractor(result, _report(metrics, name))
+        present = {n: v for n, v in values.items() if v is not None}
+        winner = None
+        if len(present) >= 2:
+            target = (max if higher_is_better else min)(present.values())
+            leaders = [n for n, v in present.items() if v == target]
+            winner = leaders[0] if len(leaders) == 1 else None
+        rows.append({"key": key, "label": label, "values": values,
+                     "winner": winner, "higher_is_better": higher_is_better})
+    return rows
+
+
+def comparison_chart_data(metrics, keys=("accuracy", "macro_f1",
+                                           "phishing_precision", "phishing_recall")):
+    """{labels, series: {model: [percent,...]}} for a grouped bar chart."""
+    rows = {row["key"]: row for row in comparison_rows(metrics)}
+    labels, series = [], {name: [] for name in analytics_model_names(metrics)}
+    for key in keys:
+        row = rows.get(key)
+        if row is None:
+            continue
+        labels.append(row["label"])
+        for name in series:
+            value = row["values"].get(name)
+            series[name].append(value * 100 if value is not None else 0.0)
+    return {"labels": labels, "series": series}
+
+
+def per_class_rows(metrics, model_name):
+    """Precision/recall/F1/support per category for one model."""
+    rows = []
+    for category in CATEGORY_ORDER:
+        entry = _class_metrics(metrics, model_name, category)
+        rows.append({
+            "category": category,
+            "label": CATEGORY_LABELS[category],
+            "color": CATEGORY_COLORS[category],
+            "precision": _safe_float(entry.get("precision")),
+            "recall": _safe_float(entry.get("recall")),
+            "f1": _safe_float(entry.get("f1-score")),
+            "support": _safe_int(entry.get("support")),
+        })
+    return rows
+
+
+def per_class_recall_comparison(metrics):
+    """[{category, label, color, values: {model: recall}}] for charting."""
+    names = analytics_model_names(metrics)
+    return [{
+        "category": category,
+        "label": CATEGORY_LABELS[category],
+        "color": CATEGORY_COLORS[category],
+        "values": {
+            name: _safe_float(_class_metrics(metrics, name, category).get("recall"))
+            for name in names
+        },
+    } for category in CATEGORY_ORDER]
+
+
+def confusion_matrix_data(metrics, model_name):
+    """Validated 4x4 confusion matrix (list of int rows) or None.
+
+    Rows are actual categories, columns predicted, both in
+    CATEGORY_ORDER (the label_map order used in training).
+    """
+    result = _evaluation(metrics).get(model_name) or {}
+    matrix = result.get("confusion_matrix")
+    if not isinstance(matrix, list) or len(matrix) != len(CATEGORY_ORDER):
+        return None
+    cleaned = []
+    for row in matrix:
+        if not isinstance(row, list) or len(row) != len(CATEGORY_ORDER):
+            return None
+        values = [_safe_int(value) for value in row]
+        if any(value is None or value < 0 for value in values):
+            return None
+        cleaned.append(values)
+    return cleaned
+
+
+def confusion_row_totals(matrix):
+    return [sum(row) for row in matrix] if matrix else []
+
+
+def confusion_support_matches(metrics, model_name):
+    """True when confusion row totals equal per-class test support."""
+    matrix = confusion_matrix_data(metrics, model_name)
+    if matrix is None:
+        return False
+    supports = [row["support"] for row in per_class_rows(metrics, model_name)]
+    return confusion_row_totals(matrix) == supports
+
+
+def feature_importance_rows(metrics):
+    """Random Forest importances sorted descending, with percentages."""
+    if not isinstance(metrics, dict):
+        return []
+    importance = metrics.get("feature_importance")
+    if not isinstance(importance, dict):
+        return []
+    rows = []
+    for feature, value in importance.items():
+        number = _safe_float(value)
+        if number is None:
+            continue
+        rows.append({
+            "feature": feature,
+            "label": FEATURE_LABELS.get(feature, feature.replace("_", " ").title()),
+            "value": number,
+            "percent": number * 100,
+        })
+    rows.sort(key=lambda row: row["value"], reverse=True)
+    return rows
+
+
+def cross_validation_rows(metrics):
+    """Per-model 3-fold CV means and fold values, display order."""
+    if not isinstance(metrics, dict):
+        return []
+    cv = metrics.get("cross_validation")
+    if not isinstance(cv, dict):
+        return []
+    rows = []
+    for name in analytics_model_names(metrics):
+        entry = cv.get(name)
+        if not isinstance(entry, dict):
+            continue
+        rows.append({
+            "model": name,
+            "mean_accuracy": _safe_float(entry.get("mean_accuracy")),
+            "mean_macro_precision": _safe_float(entry.get("mean_macro_precision")),
+            "mean_macro_recall": _safe_float(entry.get("mean_macro_recall")),
+            "mean_macro_f1": _safe_float(entry.get("mean_macro_f1")),
+            "fold_accuracy": [_safe_float(v) for v in entry.get("fold_accuracy") or []],
+            "fold_macro_f1": [_safe_float(v) for v in entry.get("fold_macro_f1") or []],
+        })
+    return rows
+
+
+def dataset_split_rows(metrics):
+    """Per-category dataset/train/test counts with dataset share."""
+    if not isinstance(metrics, dict):
+        return []
+    dataset = metrics.get("dataset") if isinstance(metrics.get("dataset"), dict) else {}
+    training = metrics.get("training") if isinstance(metrics.get("training"), dict) else {}
+    distribution = dataset.get("final_class_distribution") or {}
+    train_counts = training.get("train_class_counts") or {}
+    test_counts = training.get("test_class_counts") or {}
+    total = sum(_safe_int(distribution.get(name)) or 0 for name in CATEGORY_ORDER)
+    rows = []
+    for category in CATEGORY_ORDER:
+        count = _safe_int(distribution.get(category))
+        rows.append({
+            "category": category,
+            "label": CATEGORY_LABELS[category],
+            "color": CATEGORY_COLORS[category],
+            "total": count,
+            "share": (count / total) if count is not None and total > 0 else None,
+            "train": _safe_int(train_counts.get(category)),
+            "test": _safe_int(test_counts.get(category)),
+        })
+    return rows
+
+
+def analytics_insights(metrics):
+    """Honest, data-derived observations (strings) from metrics.json."""
+    if not analytics_available(metrics):
+        return []
+    insights = []
+    names = analytics_model_names(metrics)
+    best = best_model_name(metrics)
+    evaluation = _evaluation(metrics)
+    if best and len(names) >= 2:
+        others = [n for n in names if n != best]
+        best_acc = _safe_float((evaluation.get(best) or {}).get("test_accuracy"))
+        for other in others:
+            other_acc = _safe_float((evaluation.get(other) or {}).get("test_accuracy"))
+            if best_acc is not None and other_acc is not None:
+                insights.append(
+                    f"{best} leads {other} by "
+                    f"{(best_acc - other_acc) * 100:.1f} percentage points of "
+                    f"held-out accuracy ({format_percent(best_acc)} vs "
+                    f"{format_percent(other_acc)}).")
+            best_recall = _safe_float((evaluation.get(best) or {}).get("phishing_recall"))
+            other_recall = _safe_float((evaluation.get(other) or {}).get("phishing_recall"))
+            if best_recall is not None and other_recall is not None:
+                missed = _safe_int((evaluation.get(other) or {}).get("phishing_missed"))
+                actual = _safe_int((evaluation.get(other) or {}).get("phishing_actual"))
+                detail = (f" — it missed {format_count(missed)} of "
+                          f"{format_count(actual)} phishing URLs in the test set"
+                          if missed is not None and actual else "")
+                insights.append(
+                    f"Phishing recall is the decisive gap: {best} catches "
+                    f"{format_percent(best_recall)} of phishing URLs while "
+                    f"{other} catches {format_percent(other_recall)}{detail}. "
+                    f"That is why {other} is only a baseline in the scanner.")
+    if best:
+        result = evaluation.get(best) or {}
+        train_acc = _safe_float(result.get("train_accuracy"))
+        test_acc = _safe_float(result.get("test_accuracy"))
+        if train_acc is not None and test_acc is not None:
+            gap = (train_acc - test_acc) * 100
+            insights.append(
+                f"{best} training accuracy is {format_percent(train_acc)} vs "
+                f"{format_percent(test_acc)} on the held-out test set "
+                f"(gap {gap:.1f} points) — some overfitting to training "
+                "patterns, so test metrics are the honest estimate.")
+    distribution = dataset_distribution(metrics)
+    if distribution:
+        counts = [count for _, count, _ in distribution if count > 0]
+        if len(counts) >= 2:
+            largest = max(distribution, key=lambda item: item[1])
+            smallest = min(distribution, key=lambda item: item[1])
+            insights.append(
+                f"The dataset is imbalanced: {CATEGORY_LABELS[largest[0]]} "
+                f"({format_count(largest[1])} URLs) outnumbers "
+                f"{CATEGORY_LABELS[smallest[0]]} ({format_count(smallest[1])}) "
+                f"by about {largest[1] / smallest[1]:.1f}×, which is why macro "
+                "averages and per-class recall matter more than raw accuracy.")
+    importance = feature_importance_rows(metrics)
+    if importance:
+        top = importance[0]
+        insights.append(
+            f"The strongest Random Forest signal is “{top['label']}” "
+            f"({top['percent']:.1f}% importance) — the model leans on URL "
+            "structure, not page content, so it cannot see what a page does.")
+    insights.append(
+        "Methodology caveat: the split is random (stratified), so "
+        "same-domain near-duplicate URLs can appear in both train and test "
+        "and flatter these scores. A domain-group split would give a "
+        "stricter estimate.")
+    return insights
+
+
+def _table_html(headers, body_rows):
+    head = "".join(f"<th>{html.escape(str(header))}</th>" for header in headers)
+    return ('<div class="pg-table-wrap"><table class="pg-table">'
+            f"<thead><tr>{head}</tr></thead><tbody>{''.join(body_rows)}</tbody>"
+            "</table></div>")
+
+
+def comparison_table_html(rows, model_names):
+    """Comparison table; the better value per row is highlighted."""
+    headers = ["Metric"] + [
+        f"{name} ({MODEL_ROLES[name]})" if name in MODEL_ROLES else name
+        for name in model_names
+    ]
+    body = []
+    for row in rows:
+        cells = [f'<td class="pg-table-label">{html.escape(row["label"])}</td>']
+        for name in model_names:
+            value = row["values"].get(name)
+            css = ' class="pg-table-winner"' if row["winner"] == name else ""
+            cells.append(f"<td{css}>{format_percent(value)}</td>")
+        body.append(f"<tr>{''.join(cells)}</tr>")
+    return _table_html(headers, body)
+
+
+def per_class_table_html(rows):
+    """Per-class precision/recall/F1/support with category colour chips."""
+    body = []
+    for row in rows:
+        chip = (f'<span class="pg-cat-dot" style="background:{row["color"]}"></span>'
+                f'{html.escape(row["label"])}')
+        body.append(
+            f'<tr><td class="pg-table-label">{chip}</td>'
+            f"<td>{format_percent(row['precision'])}</td>"
+            f"<td>{format_percent(row['recall'])}</td>"
+            f"<td>{format_percent(row['f1'])}</td>"
+            f"<td>{format_count(row['support'])}</td></tr>")
+    return _table_html(["Category", "Precision", "Recall", "F1", "Support"], body)
+
+
+def cross_validation_table_html(rows):
+    body = []
+    for row in rows:
+        folds = ", ".join(format_percent(v) for v in row["fold_accuracy"]
+                          if v is not None) or "—"
+        body.append(
+            f'<tr><td class="pg-table-label">{html.escape(row["model"])}</td>'
+            f"<td>{format_percent(row['mean_accuracy'])}</td>"
+            f"<td>{format_percent(row['mean_macro_precision'])}</td>"
+            f"<td>{format_percent(row['mean_macro_recall'])}</td>"
+            f"<td>{format_percent(row['mean_macro_f1'])}</td>"
+            f"<td>{html.escape(folds)}</td></tr>")
+    return _table_html(
+        ["Model", "Mean accuracy", "Mean macro precision", "Mean macro recall",
+         "Mean macro F1", "Fold accuracies"], body)
+
+
+def dataset_split_table_html(rows):
+    body = []
+    for row in rows:
+        chip = (f'<span class="pg-cat-dot" style="background:{row["color"]}"></span>'
+                f'{html.escape(row["label"])}')
+        body.append(
+            f'<tr><td class="pg-table-label">{chip}</td>'
+            f"<td>{format_count(row['total'])}</td>"
+            f"<td>{format_percent(row['share'])}</td>"
+            f"<td>{format_count(row['train'])}</td>"
+            f"<td>{format_count(row['test'])}</td></tr>")
+    return _table_html(["Category", "Dataset", "Share", "Train", "Test"], body)
+
+
+def insights_html(insights):
+    items = "".join(f"<li>{html.escape(text)}</li>" for text in insights)
+    return f'<div class="pg-panel pg-insights"><ul>{items}</ul></div>'
+
+
+
+# ---------------------------------------------------------------------------
 # Global CSS
 # ---------------------------------------------------------------------------
 
@@ -714,6 +1186,29 @@ def global_css():
   [data-testid="stExpander"] {{ border: 1px solid {c["border"]};
     border-radius: 12px; background: {c["panel"]}; margin-bottom: 10px; }}
   [data-testid="stExpander"] summary {{ color: {c["text"]}; font-weight: 700; }}
+  /* Phase 3: Model Analytics tables and insights */
+  .pg-table-wrap {{ overflow-x: auto; border: 1px solid {c["border"]};
+    border-radius: 12px; background: {c["panel"]}; margin-bottom: 14px; }}
+  .pg-table {{ width: 100%; border-collapse: collapse; font-size: .88rem; }}
+  .pg-table th {{ text-align: left; padding: 11px 14px; color: {c["text_secondary"]};
+    font-size: .72rem; font-weight: 750; letter-spacing: .08em;
+    text-transform: uppercase; border-bottom: 1px solid {c["border"]};
+    background: {c["card"]}; white-space: nowrap; }}
+  .pg-table td {{ padding: 10px 14px; color: {c["text"]};
+    border-bottom: 1px solid {c["border"]}; white-space: nowrap; }}
+  .pg-table tbody tr:last-child td {{ border-bottom: none; }}
+  .pg-table tbody tr:hover td {{ background: rgba(255,255,255,.02); }}
+  .pg-table-label {{ font-weight: 700; }}
+  .pg-table-winner {{ color: {c["success"]} !important; font-weight: 800;
+    background: rgba(34,197,94,.08); }}
+  .pg-cat-dot {{ display: inline-block; width: 9px; height: 9px;
+    border-radius: 50%; margin-right: 8px; }}
+  .pg-insights ul {{ margin: 0; padding-left: 18px; }}
+  .pg-insights li {{ color: {c["text_secondary"]}; font-size: .92rem;
+    line-height: 1.65; margin-bottom: 8px; }}
+  .pg-insights li:last-child {{ margin-bottom: 0; }}
+  .pg-chart-panel {{ background: {c["panel"]}; border: 1px solid {c["border"]};
+    border-radius: 14px; padding: 14px 16px 6px; margin-bottom: 14px; }}
   @media (max-width: 760px) {{
     .pg-topbar-title {{ font-size: 1.2rem; }}
     .pg-stat-value {{ font-size: 1.55rem; }}

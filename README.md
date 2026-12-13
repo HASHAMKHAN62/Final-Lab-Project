@@ -24,8 +24,13 @@ navigation:
   expandable extracted-features / detailed-model / VirusTotal sections.
   Clear resets the input and results; a previous result is never shown
   for a different or failed scan.
-- **Model Analytics** — evaluation metrics, per-class recall, confusion
-  matrices, and feature importance.
+- **Model Analytics** — headline KPIs, Logistic Regression vs Random
+  Forest comparison (better value highlighted per metric), per-class
+  precision/recall/F1, dark confusion-matrix heatmaps and feature
+  importance rendered from `metrics.json`, 3-fold cross-validation,
+  dataset/split summary, and data-derived insights and limitations.
+  If `metrics.json` is missing or malformed the page shows an honest
+  unavailable state instead of crashing.
 - **Scan History** — scans from the current browser session only
   (not persisted to disk).
 - **About Project** — methodology, dataset, architecture, and limitations.

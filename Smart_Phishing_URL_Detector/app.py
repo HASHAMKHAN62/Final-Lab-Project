@@ -3,8 +3,11 @@
 Phase 1 UI: dark cybersecurity shell (sidebar navigation, top bar,
 dashboard). Phase 2: the professional URL Threat Scanner page (ML model
 cards, VirusTotal intelligence, hybrid assessment, expandable details).
-Analytics and about pages keep their existing content under the shell;
-their redesigns are later phases, pending approval.
+Phase 3: the Model Analytics page (headline KPIs, model comparison,
+per-class performance, dark confusion matrices, feature importance,
+cross-validation, dataset split, and data-derived insights -- all from
+the real models/metrics.json). History and about pages keep their
+existing content under the shell; their redesigns are later phases.
 
 - Local ML: Random Forest (primary) + Logistic Regression (baseline),
   four categories -- benign, defacement, phishing, malware.
@@ -726,49 +729,291 @@ def render_scanner(models, metrics, problems):
 
 
 # ---------------------------------------------------------------------------
-# Model Analytics / Scan History / About (existing content, new shell)
+# Model Analytics (Phase 3) / Scan History / About (existing content, new shell)
 # ---------------------------------------------------------------------------
 
+def _analytics_chart_panel(fig):
+    """Render a dark matplotlib figure inside a themed panel."""
+    plt.tight_layout()
+    st.markdown('<div class="pg-chart-panel">', unsafe_allow_html=True)
+    st.pyplot(fig)
+    st.markdown("</div>", unsafe_allow_html=True)
+    plt.close(fig)
+
+
+def _comparison_chart(metrics):
+    data = ui.comparison_chart_data(metrics)
+    if not data["labels"]:
+        return
+    fig, ax = plt.subplots(figsize=(7.2, 3.6))
+    palette = [ui.COLORS["accent"], "#71717A", ui.COLORS["accent_secondary"]]
+    names = list(data["series"])
+    width = 0.72 / max(len(names), 1)
+    for index, name in enumerate(names):
+        offset = (index - (len(names) - 1) / 2) * width
+        bars = ax.bar(
+            [x + offset for x in range(len(data["labels"]))],
+            data["series"][name], width=width, label=name,
+            color=palette[index % len(palette)])
+        for bar, value in zip(bars, data["series"][name]):
+            ax.text(bar.get_x() + bar.get_width() / 2, value + 1.5,
+                    f"{value:.0f}%", ha="center", fontsize=8,
+                    color=ui.COLORS["text_secondary"])
+    ax.set_xticks(range(len(data["labels"])))
+    ax.set_xticklabels(data["labels"], fontsize=9)
+    ax.set_ylim(0, 112)
+    ax.set_ylabel("%")
+    legend = ax.legend(frameon=False, fontsize=9)
+    for text in legend.get_texts():
+        text.set_color(ui.COLORS["text_secondary"])
+    ui.style_dark_chart(fig, ax)
+    ax.grid(axis="y", color=ui.COLORS["border"], linewidth=0.6, alpha=0.6)
+    ax.grid(axis="x", visible=False)
+    _analytics_chart_panel(fig)
+
+
+def _per_class_recall_chart(metrics):
+    rows = ui.per_class_recall_comparison(metrics)
+    names = ui.analytics_model_names(metrics)
+    if not rows or not names:
+        return
+    fig, ax = plt.subplots(figsize=(7.2, 3.4))
+    palette = [ui.COLORS["accent"], "#71717A", ui.COLORS["accent_secondary"]]
+    width = 0.72 / max(len(names), 1)
+    for index, name in enumerate(names):
+        offset = (index - (len(names) - 1) / 2) * width
+        values = [(row["values"].get(name) or 0) * 100 for row in rows]
+        bars = ax.bar([x + offset for x in range(len(rows))], values,
+                      width=width, label=name,
+                      color=palette[index % len(palette)])
+        for bar, value in zip(bars, values):
+            ax.text(bar.get_x() + bar.get_width() / 2, value + 1.5,
+                    f"{value:.0f}%", ha="center", fontsize=8,
+                    color=ui.COLORS["text_secondary"])
+    ax.set_xticks(range(len(rows)))
+    ax.set_xticklabels([row["label"] for row in rows], fontsize=9)
+    for tick, row in zip(ax.get_xticklabels(), rows):
+        tick.set_color(row["color"])
+    ax.set_ylim(0, 112)
+    ax.set_ylabel("Recall %")
+    legend = ax.legend(frameon=False, fontsize=9)
+    for text in legend.get_texts():
+        text.set_color(ui.COLORS["text_secondary"])
+    ui.style_dark_chart(fig, ax)
+    ax.grid(axis="y", color=ui.COLORS["border"], linewidth=0.6, alpha=0.6)
+    ax.grid(axis="x", visible=False)
+    _analytics_chart_panel(fig)
+
+
+def _confusion_heatmap(metrics, model_name):
+    matrix = ui.confusion_matrix_data(metrics, model_name)
+    if matrix is None:
+        st.markdown(ui.empty_state_html(
+            f"{model_name} confusion matrix unavailable",
+            "The saved metrics do not contain a valid 4×4 matrix for this model."),
+            unsafe_allow_html=True)
+        return
+    from matplotlib.colors import LinearSegmentedColormap
+    cmap = LinearSegmentedColormap.from_list(
+        "phishguard", [ui.COLORS["panel"], "#5B1A12", ui.COLORS["accent"]])
+    labels = [ui.CATEGORY_LABELS[name] for name in ui.CATEGORY_ORDER]
+    fig, ax = plt.subplots(figsize=(5.6, 4.6))
+    image = ax.imshow(matrix, cmap=cmap)
+    totals = ui.confusion_row_totals(matrix)
+    for i, row in enumerate(matrix):
+        for j, value in enumerate(row):
+            share = value / totals[i] if totals[i] else 0
+            ax.text(j, i, f"{ui.format_count(value)}\n{share:.0%}",
+                    ha="center", va="center", fontsize=9,
+                    color="#FFFFFF" if share > 0.45 else ui.COLORS["text"])
+    ax.set_xticks(range(len(labels)))
+    ax.set_xticklabels(labels, fontsize=9)
+    ax.set_yticks(range(len(labels)))
+    ax.set_yticklabels(labels, fontsize=9)
+    ax.set_xlabel("Predicted category")
+    ax.set_ylabel("Actual category")
+    ax.set_title(model_name, fontsize=11, fontweight="bold")
+    ui.style_dark_chart(fig, ax)
+    ax.grid(visible=False)
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    fig.colorbar(image, ax=ax, shrink=0.85).ax.tick_params(
+        colors=ui.COLORS["text_secondary"], labelsize=8)
+    _analytics_chart_panel(fig)
+
+
+def _feature_importance_chart(metrics):
+    rows = ui.feature_importance_rows(metrics)
+    if not rows:
+        st.markdown(ui.empty_state_html(
+            "Feature importance unavailable",
+            "The saved metrics do not contain Random Forest feature importance."),
+            unsafe_allow_html=True)
+        return
+    fig, ax = plt.subplots(figsize=(7.2, 4.4))
+    labels = [row["label"] for row in rows][::-1]
+    values = [row["percent"] for row in rows][::-1]
+    bars = ax.barh(labels, values, color=ui.COLORS["accent"], height=0.58)
+    for bar, value in zip(bars, values):
+        ax.text(bar.get_width() + 0.4, bar.get_y() + bar.get_height() / 2,
+                f"{value:.1f}%", va="center", fontsize=9,
+                color=ui.COLORS["text"])
+    ax.set_xlim(0, max(values) * 1.22 if values else 1)
+    ax.set_xlabel("Importance (% of total)")
+    ui.style_dark_chart(fig, ax)
+    _analytics_chart_panel(fig)
+
+
 def render_analytics(metrics):
-    st.markdown(ui.section_header_html(
-        "Model Comparison & Evaluation",
-        "Held-out test set metrics from models/metrics.json"), unsafe_allow_html=True)
-    if metrics is None:
-        st.warning("Evaluation metrics are not available. Train the models to generate them:")
+    """Phase 3 Model Analytics: real metrics.json, dark presentation."""
+    kpis = ui.headline_kpis(metrics)
+    if kpis is None:
+        st.markdown(ui.empty_state_html(
+            "Evaluation metrics unavailable",
+            "models/metrics.json is missing or malformed, so there is "
+            "nothing truthful to chart yet. Train the models to generate "
+            "it, then reload this page."), unsafe_allow_html=True)
+        st.write("")
         st.code(TRAIN_COMMAND)
         return
-    rows = []
-    for model_name, result in metrics["evaluation"].items():
-        report = result["classification_report"]
-        rows.append({
-            "Model": model_name,
-            "Accuracy": result["test_accuracy"],
-            "Macro Precision": report["macro avg"]["precision"],
-            "Macro Recall": report["macro avg"]["recall"],
-            "Macro F1": report["macro avg"].get("macro F1", report["macro avg"]["f1-score"]),
-            "Phishing Recall": result["phishing_recall"],
-        })
-    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
-    st.markdown(ui.section_header_html("Per-class recall"), unsafe_allow_html=True)
-    st.dataframe(pd.DataFrame([
-        {"Model": name,
-         **{c: result["classification_report"][c]["recall"] for c in CATEGORY_NAMES}}
-        for name, result in metrics["evaluation"].items()
-    ]), use_container_width=True, hide_index=True)
+    st.markdown(ui.section_header_html(
+        "Held-out evaluation",
+        f"Stratified test split: {ui.format_count(kpis['test_size'])} URLs "
+        f"held out from {ui.format_count(kpis['training_size'])} training URLs "
+        f"({ui.format_count(kpis['dataset_size'])} cleaned dataset). "
+        "All values below come from models/metrics.json."),
+        unsafe_allow_html=True)
 
-    plot_col1, plot_col2 = st.columns(2)
-    with plot_col1:
-        path = MODELS_DIR / "plots" / "confusion_matrices.png"
-        if path.exists():
-            st.image(str(path), caption="Confusion matrices")
-    with plot_col2:
-        path = MODELS_DIR / "plots" / "feature_importance.png"
-        if path.exists():
-            st.image(str(path), caption="Random Forest feature importance")
-    path = MODELS_DIR / "plots" / "class_distribution.png"
-    if path.exists():
-        st.image(str(path), caption="Final dataset class distribution")
+    best = kpis["best_model"]
+    ui.render_stat_cards([
+        ui.stat_card_html("analytics", f"{best} accuracy",
+                          ui.format_percent(kpis["accuracy"]),
+                          "Best model, held-out test set",
+                          accent=ui.COLORS["accent"]),
+        ui.stat_card_html("analytics", f"{best} macro F1",
+                          ui.format_percent(kpis["macro_f1"]),
+                          "Unweighted mean across four categories",
+                          accent=ui.COLORS["accent_secondary"]),
+        ui.stat_card_html("alert", "Phishing recall",
+                          ui.format_percent(kpis["phishing_recall"]),
+                          f"Share of phishing URLs {best} catches",
+                          accent=ui.COLORS["danger"]),
+    ])
+    st.write("")
+    ui.render_stat_cards([
+        ui.stat_card_html("shield", "Phishing precision",
+                          ui.format_percent(kpis["phishing_precision"]),
+                          f"Share of {best} phishing calls that are correct",
+                          accent=ui.COLORS["warning"]),
+        ui.stat_card_html("link", "Dataset URLs",
+                          ui.format_count(kpis["dataset_size"]),
+                          "After cleaning and de-duplication",
+                          accent=ui.COLORS["success"]),
+        ui.stat_card_html("check", "Held-out test URLs",
+                          ui.format_count(kpis["test_size"]),
+                          "Never used in training",
+                          accent=ui.COLORS["text_secondary"]),
+    ])
+
+    names = ui.analytics_model_names(metrics)
+    st.markdown(ui.section_header_html(
+        "Model comparison",
+        "Logistic Regression is the baseline; the better value in each row "
+        "is highlighted. Lower is better for the train–test gap."),
+        unsafe_allow_html=True)
+    st.markdown(ui.comparison_table_html(ui.comparison_rows(metrics), names),
+                unsafe_allow_html=True)
+    _comparison_chart(metrics)
+
+    st.markdown(ui.section_header_html(
+        "Per-class performance",
+        "Precision, recall, F1, and test support for every category."),
+        unsafe_allow_html=True)
+    _per_class_recall_chart(metrics)
+    for name in names:
+        role = ui.MODEL_ROLES.get(name, "")
+        st.markdown(ui.section_header_html(
+            f"{name}" + (f" — {role}" if role else "")),
+            unsafe_allow_html=True)
+        st.markdown(ui.per_class_table_html(ui.per_class_rows(metrics, name)),
+                    unsafe_allow_html=True)
+    lr_rows = {row["category"]: row
+               for row in ui.per_class_rows(metrics, "Logistic Regression")}
+    rf_rows = {row["category"]: row
+               for row in ui.per_class_rows(metrics, "Random Forest")}
+    if lr_rows.get("phishing") and rf_rows.get("phishing"):
+        st.caption(
+            "Read the phishing row carefully: Logistic Regression recall is "
+            f"{ui.format_percent(lr_rows['phishing']['recall'])} versus "
+            f"Random Forest {ui.format_percent(rf_rows['phishing']['recall'])} "
+            "— the baseline misses most phishing URLs, which is why it is "
+            "never the scanner default.")
+
+    st.markdown(ui.section_header_html(
+        "Confusion matrices",
+        "Rows are the actual category, columns the predicted category. "
+        "The diagonal is correct; off-diagonal cells are specific mistakes. "
+        "Cell percentages are shares of the actual-category row."),
+        unsafe_allow_html=True)
+    columns = st.columns(max(len(names), 1))
+    for column, name in zip(columns, names):
+        with column:
+            _confusion_heatmap(metrics, name)
+
+    st.markdown(ui.section_header_html(
+        "Feature importance",
+        "Random Forest only. Importance is the share of split improvement "
+        "attributed to each lexical URL feature — it shows what the model "
+        "leans on, not proof of malicious intent."),
+        unsafe_allow_html=True)
+    _feature_importance_chart(metrics)
+
+    cv_rows = ui.cross_validation_rows(metrics)
+    split_rows = ui.dataset_split_rows(metrics)
+    left, right = st.columns(2)
+    with left:
+        st.markdown(ui.section_header_html(
+            "Cross-validation",
+            "3-fold stratified CV on the training split only."),
+            unsafe_allow_html=True)
+        if cv_rows:
+            st.markdown(ui.cross_validation_table_html(cv_rows),
+                        unsafe_allow_html=True)
+        else:
+            st.markdown(ui.empty_state_html(
+                "Cross-validation unavailable",
+                "No cross-validation results in the saved metrics."),
+                unsafe_allow_html=True)
+    with right:
+        st.markdown(ui.section_header_html(
+            "Dataset & split",
+            "Cleaned dataset composition and stratified 80/20 split."),
+            unsafe_allow_html=True)
+        if split_rows:
+            st.markdown(ui.dataset_split_table_html(split_rows),
+                        unsafe_allow_html=True)
+            dataset = metrics.get("dataset") or {}
+            removed = dataset.get("removed_duplicates")
+            if removed:
+                st.caption(
+                    f"{ui.format_count(removed)} duplicate URLs were removed "
+                    f"from {ui.format_count(dataset.get('total_original_records'))} "
+                    "original records before splitting.")
+        else:
+            st.markdown(ui.empty_state_html(
+                "Dataset summary unavailable",
+                "No dataset section in the saved metrics."),
+                unsafe_allow_html=True)
+
+    insights = ui.analytics_insights(metrics)
+    if insights:
+        st.markdown(ui.section_header_html(
+            "Insights & limitations",
+            "Computed from the saved metrics — no hand-written numbers."),
+            unsafe_allow_html=True)
+        st.markdown(ui.insights_html(insights), unsafe_allow_html=True)
+
 
 
 def render_history():
