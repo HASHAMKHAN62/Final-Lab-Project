@@ -16,7 +16,8 @@ storage, tech stack, workflow, real project team/instructor,
 limitations and future scope). Phase 6: final integration/QA pass
 (model-artifact validation, navigation guard; see QA_REPORT.md).
 
-- Local ML: Random Forest (primary) + Logistic Regression (baseline),
+- Local ML: improved character TF-IDF + lexical pipeline (primary),
+  Random Forest (comparison) + Logistic Regression (baseline),
   four categories -- benign, defacement, phishing, malware.
 - External intel: VirusTotal API v3 lookup (existing report only).
 - Hybrid assessment: both signals shown separately, conflicts flagged.
@@ -42,6 +43,9 @@ import ui
 from components.uiverse_button import uiverse_button
 from features import FEATURE_NAMES, extract_url_features, validate_url
 from hybrid_detector import combine_results
+import ml_pipeline  # noqa: F401  (imported so the improved pipeline artifact unpickles)
+from ml_pipeline import IMPROVED_MODEL_FILE, IMPROVED_MODEL_NAME
+from uncertainty import assess_uncertainty
 from threat_intel import lookup_url, resolve_api_key
 
 
@@ -54,10 +58,12 @@ CATEGORY_NAMES = ["benign", "defacement", "phishing", "malware"]
 # Logistic Regression is only a baseline and misses most phishing URLs
 # (about 5% phishing recall in models/metrics.json).
 MODEL_FILES = {
+    IMPROVED_MODEL_NAME: IMPROVED_MODEL_FILE,
     "Random Forest": "random_forest.joblib",
     "Logistic Regression (baseline - poor phishing recall)": "logistic_regression.joblib",
 }
 SHORT_MODEL_NAMES = {
+    IMPROVED_MODEL_NAME: IMPROVED_MODEL_NAME,
     "Random Forest": "Random Forest",
     "Logistic Regression (baseline - poor phishing recall)": "Logistic Regression",
 }
@@ -120,6 +126,9 @@ def load_artifacts():
         # would crash or silently mislabel predictions. Reject it with a
         # clear problem instead of trusting it.
         classes = getattr(model, "classes_", None)
+        if classes is None and hasattr(model, "named_steps"):
+            classes = getattr(
+                model.named_steps.get("classifier"), "classes_", None)
         if classes is not None:
             try:
                 class_ids = {int(c) for c in classes}
@@ -135,7 +144,8 @@ def load_artifacts():
         # 11-feature model with the removed is_https feature) must not be
         # fed 19-feature vectors: reject it with retrain guidance.
         n_features = getattr(model, "n_features_in_", None)
-        if n_features is not None and int(n_features) != len(FEATURE_NAMES):
+        if (label != IMPROVED_MODEL_NAME and n_features is not None
+                and int(n_features) != len(FEATURE_NAMES)):
             problems.append(
                 f"The {label.split(' (')[0]} model file ({filename}) was "
                 f"trained on {int(n_features)} features but the current "
@@ -184,7 +194,13 @@ def predict_with_model(model, vector):
         raise ValueError(
             f"Model returned unknown class id {prediction}; retrain the model.")
     raw = model.predict_proba(vector)[0]
-    classes = [int(c) for c in getattr(model, "classes_", range(len(raw)))]
+    model_classes = getattr(model, "classes_", None)
+    if model_classes is None and hasattr(model, "named_steps"):
+        model_classes = getattr(
+            model.named_steps.get("classifier"), "classes_", None)
+    classes = [int(c) for c in (model_classes
+                                if model_classes is not None
+                                else range(len(raw)))]
     if len(classes) != len(raw):
         raise ValueError(
             "Model probability output does not match its class list; "
@@ -373,7 +389,8 @@ def render_dashboard(metrics, vt_configured):
 
 # (short display name, role label) in display order: primary first.
 MODEL_DISPLAY = [
-    ("Random Forest", "Primary model"),
+    (IMPROVED_MODEL_NAME, "Primary model — TF-IDF + lexical (RF for host-only)"),
+    ("Random Forest", "Comparison — 19 lexical features"),
     ("Logistic Regression", "Baseline — poor phishing recall"),
 ]
 SAMPLE_URLS = {
@@ -420,7 +437,8 @@ def run_scan(url, models, primary_short, vt_enabled):
             model = _model_for_short(models, short_name)
             if model is None:
                 continue
-            category, probs = predict_with_model(model, vector)
+            model_input = [url] if short_name == IMPROVED_MODEL_NAME else vector
+            category, probs = predict_with_model(model, model_input)
             ml_predictions[short_name] = {
                 "category": category,
                 "probabilities": probs,
@@ -452,6 +470,10 @@ def run_scan(url, models, primary_short, vt_enabled):
         "hybrid": hybrid,
         "hybrid_status": ui.hybrid_status(ml_predictions, vt_status),
         "agreement": ui.model_agreement(ml_predictions),
+        "uncertainty": assess_uncertainty(
+            primary_category,
+            ml_predictions[primary_short]["probabilities"],
+            ml_predictions),
     }
     scan_id, history_error = record_scan(result)
     result["scan_id"] = scan_id
@@ -468,7 +490,22 @@ def render_ml_section(result):
     st.markdown(
         f'<div class="pg-agreement">{html.escape(agreement["message"])}</div>',
         unsafe_allow_html=True)
-    columns = st.columns(2)
+    uncertainty = result.get("uncertainty") or assess_uncertainty(
+        result["primary_category"],
+        (result["ml_predictions"].get(result["primary_model"]) or {})
+        .get("probabilities") or {},
+        result["ml_predictions"])
+    level = {"clear": "ok" if result["primary_category"] == "benign"
+             else "danger",
+             "low_confidence": "warning",
+             "disagreement": "warning",
+             "insufficient_evidence": "caution"}.get(
+                 uncertainty["status"], "info")
+    st.markdown(ui.hybrid_banner_html(
+        "Prediction confidence: " + uncertainty["status"].replace("_", " "),
+        level, uncertainty["headline"], uncertainty["explanation"],
+        conflict=uncertainty["disagreement"]), unsafe_allow_html=True)
+    columns = st.columns(3)
     for column, (short_name, role) in zip(columns, MODEL_DISPLAY):
         prediction = result["ml_predictions"].get(short_name)
         with column:
@@ -485,7 +522,12 @@ def render_ml_section(result):
                     prediction["probabilities"]),
                     unsafe_allow_html=True)
     primary = result["primary_category"]
-    st.write(CATEGORY_ADVICE[primary])
+    if uncertainty["status"] == "clear":
+        st.write(CATEGORY_ADVICE[primary])
+    else:
+        st.write("Do not treat this as a confirmed verdict. Verify the "
+                 "address through a trusted source before entering "
+                 "credentials or downloading anything.")
     st.caption(
         f"Primary verdict model: {result['primary_model']}. Probabilities are "
         "the models' own class probabilities, not a combined threat score.")
@@ -668,7 +710,8 @@ def render_scan_details(result, metrics):
             } for row in performance]), width="stretch", hide_index=True)
             st.caption(
                 "Logistic Regression is a baseline with poor phishing recall; "
-                "Random Forest is the primary model when available.")
+                "the improved TF-IDF + lexical pipeline is primary when "
+                "available, with Random Forest kept for comparison.")
 
     with st.expander("VirusTotal Details"):
         if not result["vt_enabled"]:
@@ -721,12 +764,11 @@ def render_scanner(models, metrics, problems):
         for problem in problems:
             st.write(f"- {problem}")
         return
-    if "Random Forest" not in _available_short_models(models):
+    if IMPROVED_MODEL_NAME not in _available_short_models(models):
         st.warning(
-            "The Random Forest model is not available in this checkout (model "
-            "files are not committed to git), so only the Logistic Regression "
-            "baseline can be used. It misses most phishing URLs, so treat its "
-            "results with extra caution. To train the Random Forest, run:")
+            "The improved TF-IDF + lexical model is not available in this "
+            "checkout (model files are not committed to git), so the "
+            "comparison models are being used. To train all models, run:")
         st.code(TRAIN_COMMAND)
 
     st.session_state.setdefault("scanner_url", "")
@@ -748,7 +790,8 @@ def render_scanner(models, metrics, problems):
         '<div class="pg-scan-panel">'
         '<div class="pg-scan-title">Scan a URL</div>'
         '<div class="pg-scan-sub">Paste a suspicious link to classify it with '
-        "Logistic Regression and Random Forest, then cross-check it against "
+        "the improved TF-IDF + lexical model, Random Forest and Logistic "
+        "Regression, then cross-check it against "
         "VirusTotal vendor intelligence. The URL is analysed from its text "
         "only — it is never visited, downloaded, or submitted for scanning."
         "</div></div>",
@@ -781,7 +824,7 @@ def render_scanner(models, metrics, problems):
             key="primary_model",
             label_visibility="collapsed",
             help="Model whose category is recorded as the primary verdict. "
-                 "Both models are always shown in the results.",
+                 "All models are always shown in the results.",
         )
 
     sample_columns = st.columns(3)
@@ -1520,13 +1563,13 @@ def render_about(metrics):
 
     st.markdown(ui.section_header_html(
         "MACHINE LEARNING ENGINE",
-        "Both models use the same 19 lexical features and the same "
-        "stratified 80/20 split. Using two models enables a direct "
-        "comparison: a simple linear baseline against a tree ensemble, "
-        "evaluated identically (accuracy, precision, recall, F1, "
-        "confusion matrices, phishing recall; 3-fold stratified "
-        "cross-validation on the training set). Metrics below are "
-        "held-out test results from models/metrics.json."),
+        "The improved primary pipeline combines character TF-IDF "
+        "with the 19 lexical features; Random Forest and Logistic "
+        "Regression use the lexical features only. All use the same "
+        "stratified 80/20 split and identical evaluation (accuracy, "
+        "precision, recall, F1, confusion matrices, phishing recall, "
+        "benign false-positive rates). Metrics below are held-out "
+        "test results from models/metrics.json."),
         unsafe_allow_html=True)
     st.markdown(ui.model_cards_html(ui.model_cards_data(metrics)),
                 unsafe_allow_html=True)

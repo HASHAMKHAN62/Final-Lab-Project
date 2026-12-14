@@ -105,7 +105,9 @@ CREATE TABLE IF NOT EXISTS scans (
     hybrid_explanation TEXT,
     hybrid_conflict INTEGER,
     agreement_json TEXT,
-    features_json TEXT
+    features_json TEXT,
+    improved_prediction TEXT,
+    uncertainty_status TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_scans_timestamp ON scans (timestamp);
 CREATE INDEX IF NOT EXISTS idx_scans_category ON scans (primary_category);
@@ -120,7 +122,7 @@ _COLUMNS = (
     "vt_times_submitted", "vt_http_status", "vt_from_cache",
     "hybrid_status", "hybrid_level", "hybrid_headline",
     "hybrid_explanation", "hybrid_conflict", "agreement_json",
-    "features_json",
+    "features_json", "improved_prediction", "uncertainty_status",
 )
 
 
@@ -140,6 +142,16 @@ def _connect(db_path=None):
         connection = sqlite3.connect(str(path))
         connection.row_factory = sqlite3.Row
         connection.executescript(_SCHEMA)
+        # Additive migration for databases created before the improved
+        # model / uncertainty status existed: old records keep NULLs,
+        # which display as "not recorded", never invented values.
+        existing = {row[1] for row in
+                    connection.execute("PRAGMA table_info(scans)")}
+        for column in ("improved_prediction", "uncertainty_status"):
+            if column not in existing:
+                connection.execute(
+                    f"ALTER TABLE scans ADD COLUMN {column} TEXT")
+        connection.commit()
         return connection
     except (OSError, sqlite3.Error) as exc:
         raise ScanHistoryError(
@@ -260,6 +272,14 @@ def _record_values(record):
                            if hybrid else None,
         "agreement_json": _json_text(record.get("agreement") or None),
         "features_json": _json_text(record.get("features") or None),
+        "improved_prediction": (
+            (predictions.get("Improved (TF-IDF + lexical)") or {})
+            .get("category")
+            or record.get("improved_prediction")),
+        "uncertainty_status": (
+            (record.get("uncertainty") or {}).get("status")
+            if isinstance(record.get("uncertainty"), dict)
+            else record.get("uncertainty_status")),
     }
 
 
@@ -292,6 +312,7 @@ def _row_to_record(row):
     probabilities = _json_value(row["ml_probabilities_json"], {}) or {}
     ml_predictions = {}
     for model, column in (
+            ("Improved (TF-IDF + lexical)", "improved_prediction"),
             ("Logistic Regression", "logistic_regression_prediction"),
             ("Random Forest", "random_forest_prediction")):
         category = row[column]
@@ -342,6 +363,10 @@ def _row_to_record(row):
         "ml_predictions": ml_predictions,
         "agreement": _json_value(row["agreement_json"], {}) or {},
         "features": _json_value(row["features_json"], {}) or {},
+        "improved_prediction": row["improved_prediction"] or "",
+        "uncertainty_status": row["uncertainty_status"] or "",
+        "uncertainty": ({"status": row["uncertainty_status"]}
+                        if row["uncertainty_status"] else {}),
     }
 
 
