@@ -47,6 +47,7 @@ import ml_pipeline  # noqa: F401  (imported so the improved pipeline artifact un
 from ml_pipeline import IMPROVED_MODEL_FILE, IMPROVED_MODEL_NAME
 from uncertainty import assess_uncertainty
 from threat_intel import lookup_url, resolve_api_key
+import gemini_service
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -185,6 +186,27 @@ def get_virustotal_api_key():
     except Exception:
         pass
     return resolve_api_key()
+
+
+def get_gemini_config():
+    """(api_key, model) from Streamlit secrets ([GEMINI]), else env.
+
+    Missing file/section/key returns (None, default model) instead of
+    crashing. The key is never displayed; secrets.toml is gitignored.
+    Presence of a key means "configured", not verified connectivity --
+    that is only proven by a successful analysis request.
+    """
+    key = model = None
+    try:
+        key = st.secrets["GEMINI"]["API_KEY"]
+    except Exception:
+        pass
+    try:
+        model = st.secrets["GEMINI"]["MODEL"]
+    except Exception:
+        pass
+    return (gemini_service.resolve_api_key(key),
+            gemini_service.resolve_model(model))
 
 
 def predict_with_model(model, vector):
@@ -418,7 +440,7 @@ def _model_for_short(models, short_name):
     return None
 
 
-def run_scan(url, models, primary_short, vt_enabled):
+def run_scan(url, models, primary_short, vt_enabled, gemini_enabled=False):
     """Run the existing backend pipeline and return a result dict.
 
     Validation has already passed. Feature extraction, both ML models,
@@ -454,6 +476,29 @@ def run_scan(url, models, primary_short, vt_enabled):
             st.write("VirusTotal lookup and hybrid assessment complete.")
         else:
             st.write("VirusTotal check skipped (toggle off) — ML result only.")
+
+        # Gemini runs sequentially after VirusTotal (Streamlit rerun
+        # model; concurrency would not shorten the perceived wait and
+        # would complicate quota/error handling). It only interprets
+        # evidence already gathered; failure never affects ML/VT.
+        agreement = ui.model_agreement(ml_predictions)
+        uncertainty = assess_uncertainty(
+            ml_predictions[primary_short]["category"],
+            ml_predictions[primary_short]["probabilities"],
+            ml_predictions)
+        gemini_result = None
+        if gemini_enabled:
+            st.write("Gemini AI is analyzing the available security "
+                     "evidence…")
+            g_key, g_model = get_gemini_config()
+            gemini_result = gemini_service.analyse(
+                url, features=features, ml_predictions=ml_predictions,
+                agreement=agreement, uncertainty=uncertainty,
+                vt_result=vt_result, api_key=g_key, model=g_model,
+                enabled=True).to_dict()
+            st.write("Gemini AI analysis "
+                     + ("complete." if gemini_result["status"] == "success"
+                        else "unavailable — ML/VirusTotal results stand."))
         status.update(label="Scan complete", state="complete", expanded=False)
 
     primary_category = ml_predictions[primary_short]["category"]
@@ -469,11 +514,10 @@ def run_scan(url, models, primary_short, vt_enabled):
         "vt_result": vt_result,
         "hybrid": hybrid,
         "hybrid_status": ui.hybrid_status(ml_predictions, vt_status),
-        "agreement": ui.model_agreement(ml_predictions),
-        "uncertainty": assess_uncertainty(
-            primary_category,
-            ml_predictions[primary_short]["probabilities"],
-            ml_predictions),
+        "agreement": agreement,
+        "uncertainty": uncertainty,
+        "gemini": gemini_result,
+        "gemini_enabled": gemini_enabled,
     }
     scan_id, history_error = record_scan(result)
     result["scan_id"] = scan_id
@@ -745,9 +789,79 @@ def render_scan_details(result, metrics):
                 "data is shown.")
 
 
+GEMINI_ASSESSMENT_LABELS = {
+    "likely_benign": "Likely benign (AI assessment)",
+    "potentially_suspicious": "Potentially suspicious (AI assessment)",
+    "likely_malicious": "Likely malicious (AI assessment)",
+    "uncertain": "Uncertain (AI assessment)",
+}
+
+
+def render_gemini_section(result):
+    """Gemini AI interpretation panel, clearly labelled as AI-generated.
+
+    Distinct from ML prediction and VirusTotal intelligence: Gemini only
+    explains evidence already gathered and never verifies the website.
+    """
+    st.markdown(ui.section_header_html(
+        "Gemini AI Security Analysis",
+        "AI-generated interpretation of the ML + VirusTotal evidence — "
+        "not verified threat intelligence"), unsafe_allow_html=True)
+    gemini = result.get("gemini")
+    if not gemini:
+        st.markdown(ui.empty_state_html(
+            "Gemini analysis not available for this scan",
+            "Enable Gemini AI analysis in the scanner (and configure a "
+            "key) to add an AI explanation of the evidence. Its absence "
+            "says nothing about whether the URL is safe."),
+            unsafe_allow_html=True)
+        return
+    if gemini.get("status") != "success":
+        st.markdown(ui.hybrid_banner_html(
+            "Gemini AI unavailable", "caution",
+            "AI analysis could not be completed",
+            gemini.get("message") or
+            "Gemini unavailable does not mean the URL is benign; rely on "
+            "the ML and VirusTotal results above.",
+            conflict=False), unsafe_allow_html=True)
+        return
+    level = {"likely_benign": "ok",
+             "potentially_suspicious": "warning",
+             "likely_malicious": "danger",
+             "uncertain": "caution"}.get(gemini.get("ai_assessment"),
+                                         "info")
+    st.markdown(ui.hybrid_banner_html(
+        GEMINI_ASSESSMENT_LABELS.get(gemini.get("ai_assessment"),
+                                     "AI assessment"),
+        level,
+        "Recommended action: " + str(
+            gemini.get("recommended_action", "")).replace("_", " "),
+        gemini.get("summary", ""), conflict=False),
+        unsafe_allow_html=True)
+    cols = st.columns(3)
+    cols[0].markdown("**Evidence quality:** "
+                     + html.escape(str(gemini.get("evidence_quality", ""))))
+    cols[1].markdown("**ML model agreement:** "
+                     + html.escape(str(gemini.get("model_agreement", ""))))
+    cols[2].markdown("**Gemini service:** success"
+                     + (" (cached)" if gemini.get("from_cache") else ""))
+    for title, key in (("Suspicious indicators", "suspicious_indicators"),
+                       ("Benign indicators", "benign_indicators"),
+                       ("Limitations", "limitations")):
+        items = gemini.get(key) or []
+        if items:
+            st.markdown(f"**{title}**")
+            for item in items:
+                st.markdown(f"- {html.escape(str(item))}")
+    st.caption(
+        "Gemini did not visit this URL. This is an AI interpretation of "
+        "the evidence above, not independent verification.")
+
+
 def render_scan_result(result, metrics):
     render_ml_section(result)
     render_virustotal_section(result)
+    render_gemini_section(result)
     render_hybrid_section(result)
     render_scan_details(result, metrics)
     st.warning(
@@ -835,6 +949,21 @@ def render_scanner(models, metrics, problems):
                 st.session_state["scanner_sample_pending"] = sample_url
                 st.rerun()
 
+    gemini_key, _gemini_model = get_gemini_config()
+    gemini_enabled = st.toggle(
+        "Gemini AI security analysis (AI explanation of the evidence)",
+        value=gemini_key is not None,
+        key="gemini_enabled",
+        help=("Sends the URL text, extracted features, ML predictions "
+              "and VirusTotal status to Google Gemini for an AI "
+              "explanation. The URL is never visited. "
+              + ("A key is configured." if gemini_key else
+                 "No key configured yet — add [GEMINI] API_KEY to "
+                 ".streamlit/secrets.toml or set GEMINI_API_KEY.")),
+    )
+    if not gemini_key:
+        st.caption("Gemini AI: not configured (no key found). "
+                   "ML and VirusTotal work without it.")
     vt_enabled = st.toggle(
         "Check VirusTotal (external threat intelligence)",
         value=True,
@@ -854,7 +983,7 @@ def render_scanner(models, metrics, problems):
             st.session_state["scan_error"] = None
             try:
                 st.session_state["last_scan"] = run_scan(
-                    url.strip(), models, primary_short, vt_enabled)
+                    url.strip(), models, primary_short, vt_enabled, gemini_enabled)
             except ValueError as exc:
                 # Phase 6 QA: a broken model artifact surfaces as a clear
                 # scan error, never a crash or a stale previous result.
@@ -1267,6 +1396,7 @@ def render_history_detail(entry, metrics):
         "hybrid_status": hybrid_status,
         "agreement": detail["agreement"]
                      or ui.model_agreement(detail["ml_predictions"]),
+        "gemini": detail.get("gemini"),
     }
     render_scan_result(result, metrics)
 
@@ -1679,6 +1809,7 @@ ui.inject_css()
 
 models, metrics, problems = load_artifacts()
 vt_configured = get_virustotal_api_key() is not None
+gemini_configured = get_gemini_config()[0] is not None
 st.session_state.setdefault("page", "dashboard")
 # Phase 6 QA: an unknown/stale page key must fall back to the dashboard
 # consistently (sidebar highlight, top bar, and rendered page agree).
@@ -1690,7 +1821,7 @@ model_summary = (
     " + ".join(SHORT_MODEL_NAMES.get(label, label) for label in models)
     if models else "No models loaded"
 )
-ui.render_sidebar(active_page, bool(models), vt_configured, model_summary=model_summary)
+ui.render_sidebar(active_page, bool(models), vt_configured, model_summary=model_summary, gemini_configured=gemini_configured)
 ui.render_top_bar(active_page, operational=bool(models), vt_configured=vt_configured)
 
 if active_page == "scanner":

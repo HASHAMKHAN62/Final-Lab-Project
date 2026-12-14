@@ -1182,6 +1182,7 @@ def history_record_from_result(result):
         "agreement": result.get("agreement") or {},
         "uncertainty": result.get("uncertainty") or {},
         "features": result.get("features") or {},
+        "gemini": result.get("gemini"),
     }
 
 
@@ -1474,6 +1475,8 @@ HISTORY_CSV_COLUMNS = [
     "primary_model", "virustotal_status", "vt_malicious",
     "vt_suspicious", "vt_harmless", "vt_undetected", "vt_total_vendors",
     "overall_assessment", "hybrid_explanation",
+    "gemini_status", "gemini_assessment", "gemini_evidence_quality",
+    "gemini_recommended_action", "gemini_summary",
 ]
 
 
@@ -1506,6 +1509,11 @@ def history_csv(history):
             vt.get("total_vendors", ""),
             record["hybrid_status"],
             hybrid.get("explanation", ""),
+            (record.get("gemini") or {}).get("status", ""),
+            (record.get("gemini") or {}).get("ai_assessment", ""),
+            (record.get("gemini") or {}).get("evidence_quality", ""),
+            (record.get("gemini") or {}).get("recommended_action", ""),
+            (record.get("gemini") or {}).get("summary", ""),
         )])
     return buffer.getvalue()
 
@@ -1535,6 +1543,7 @@ def history_detail(entry):
         "hybrid_level": str(record.get("hybrid_level") or ""),
         "features": record.get("features") or {},
         "agreement": record.get("agreement") or {},
+        "gemini": record.get("gemini"),
         "missing": missing,
     }
 
@@ -2745,7 +2754,7 @@ def _set_page(page_key):
     st.session_state["page"] = page_key
 
 
-def render_sidebar(active_page, models_ready, vt_configured, model_summary=""):
+def render_sidebar(active_page, models_ready, vt_configured, model_summary="", gemini_configured=False):
     """Brand + navigation + status footer. Buttons switch session page.
 
     Navigation uses the animated Uiverse component (imported lazily so
@@ -2774,11 +2783,15 @@ def render_sidebar(active_page, models_ready, vt_configured, model_summary=""):
                 st.rerun()
         models_label = model_summary or ("Models loaded" if models_ready else "No models loaded")
         vt_label = "VirusTotal configured" if vt_configured else "VirusTotal not configured"
+        gemini_label = ("Gemini AI configured" if gemini_configured
+                        else "Gemini AI not configured")
         st.markdown(
             '<div class="pg-side-footer">'
             + status_pill_html(models_label, ok=models_ready)
             + "<br>"
             + status_pill_html(vt_label, ok=vt_configured)
+            + "<br>"
+            + status_pill_html(gemini_label, ok=gemini_configured)
             + "<br><br>COMSATS University Islamabad<br>Abbottabad Campus · AI Lab"
             + "</div>",
             unsafe_allow_html=True,

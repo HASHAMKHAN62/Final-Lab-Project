@@ -189,12 +189,12 @@ class ProjectHygieneTests(unittest.TestCase):
             "streamlit": "streamlit", "pandas": "pandas", "numpy": "numpy",
             "sklearn": "scikit-learn", "matplotlib": "matplotlib",
             "seaborn": "seaborn", "joblib": "joblib",
-            "requests": "requests",
+            "requests": "requests", "google": "google-genai",
         }
         used = set()
         for module in ("app.py", "ui.py", "features.py", "threat_intel.py",
                        "hybrid_detector.py", "scan_history.py",
-                       "train_models.py"):
+                       "train_models.py", "gemini_service.py"):
             tree = ast.parse((BASE / module).read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
