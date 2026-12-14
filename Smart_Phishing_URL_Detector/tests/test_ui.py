@@ -158,6 +158,27 @@ class TestButtonStyle(unittest.TestCase):
         self.assertGreater(css.index("pg-btn"),
                            css.index("border-radius: 10px; font-weight: 650"))
 
+    def test_sidebar_reopen_control_always_visible(self):
+        # Regression: stToolbar{display:none} hid the reopen control
+        # (stExpandSidebarButton lives inside the toolbar in 1.68),
+        # trapping users with a closed sidebar.
+        css = ui.global_css()
+        for selector in ('[data-testid="stExpandSidebarButton"]',
+                         '[data-testid="stSidebarCollapsedControl"]',
+                         '[data-testid="collapsedControl"]',
+                         '[data-testid="stSidebarCollapseButton"]'):
+            self.assertIn(selector, css)
+        self.assertIn("visibility: visible !important", css)
+        self.assertIn("position: fixed !important", css)
+        self.assertIn("z-index: 1000001 !important", css)
+        self.assertIn("#FF321F", css)
+        # Toolbar and reopen control must never be display:none.
+        for rule in css.split("}"):
+            if ('stToolbar"]' in rule or "stExpandSidebarButton" in rule
+                    or "stSidebarCollapsedControl" in rule
+                    or '"collapsedControl"' in rule):
+                self.assertNotIn("display: none", rule, rule)
+
     def test_no_css_or_html_files_in_app_dir(self):
         # The only HTML allowed is the isolated Uiverse custom-component
         # frontend; no loose .css/.html files elsewhere in the app.
