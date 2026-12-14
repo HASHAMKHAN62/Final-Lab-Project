@@ -107,7 +107,16 @@ CREATE TABLE IF NOT EXISTS scans (
     agreement_json TEXT,
     features_json TEXT,
     improved_prediction TEXT,
-    uncertainty_status TEXT
+    uncertainty_status TEXT,
+    gemini_status TEXT,
+    gemini_assessment TEXT,
+    gemini_summary TEXT,
+    gemini_evidence_quality TEXT,
+    gemini_recommended_action TEXT,
+    gemini_indicators_json TEXT,
+    gemini_limitations_json TEXT,
+    gemini_model_agreement TEXT,
+    gemini_timestamp TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_scans_timestamp ON scans (timestamp);
 CREATE INDEX IF NOT EXISTS idx_scans_category ON scans (primary_category);
@@ -123,6 +132,10 @@ _COLUMNS = (
     "hybrid_status", "hybrid_level", "hybrid_headline",
     "hybrid_explanation", "hybrid_conflict", "agreement_json",
     "features_json", "improved_prediction", "uncertainty_status",
+    "gemini_status", "gemini_assessment", "gemini_summary",
+    "gemini_evidence_quality", "gemini_recommended_action",
+    "gemini_indicators_json", "gemini_limitations_json",
+    "gemini_model_agreement", "gemini_timestamp",
 )
 
 
@@ -147,7 +160,13 @@ def _connect(db_path=None):
         # which display as "not recorded", never invented values.
         existing = {row[1] for row in
                     connection.execute("PRAGMA table_info(scans)")}
-        for column in ("improved_prediction", "uncertainty_status"):
+        for column in ("improved_prediction", "uncertainty_status",
+                       "gemini_status", "gemini_assessment",
+                       "gemini_summary", "gemini_evidence_quality",
+                       "gemini_recommended_action",
+                       "gemini_indicators_json",
+                       "gemini_limitations_json",
+                       "gemini_model_agreement", "gemini_timestamp"):
             if column not in existing:
                 connection.execute(
                     f"ALTER TABLE scans ADD COLUMN {column} TEXT")
@@ -235,6 +254,8 @@ def _record_values(record):
                     or (vt or {}).get("status") or "skipped").lower()
     hybrid = (record.get("hybrid")
               if isinstance(record.get("hybrid"), dict) else None)
+    gemini = (record.get("gemini")
+              if isinstance(record.get("gemini"), dict) else None)
     return {
         "url": str(record.get("url") or ""),
         "timestamp": normalize_timestamp(record.get("timestamp")),
@@ -280,6 +301,24 @@ def _record_values(record):
             (record.get("uncertainty") or {}).get("status")
             if isinstance(record.get("uncertainty"), dict)
             else record.get("uncertainty_status")),
+        # Gemini AI analysis (interpretation only; no key/prompt stored).
+        # NULLs for scans without Gemini -> "not available", never invented.
+        "gemini_status": (gemini or {}).get("status"),
+        "gemini_assessment": (gemini or {}).get("ai_assessment") or None,
+        "gemini_summary": (gemini or {}).get("summary") or None,
+        "gemini_evidence_quality":
+            (gemini or {}).get("evidence_quality") or None,
+        "gemini_recommended_action":
+            (gemini or {}).get("recommended_action") or None,
+        "gemini_indicators_json": _json_text({
+            "suspicious": (gemini or {}).get("suspicious_indicators") or [],
+            "benign": (gemini or {}).get("benign_indicators") or [],
+        } if gemini else None),
+        "gemini_limitations_json": _json_text(
+            (gemini or {}).get("limitations") or None),
+        "gemini_model_agreement":
+            (gemini or {}).get("model_agreement") or None,
+        "gemini_timestamp": (gemini or {}).get("analysed_at") or None,
     }
 
 
@@ -367,6 +406,25 @@ def _row_to_record(row):
         "uncertainty_status": row["uncertainty_status"] or "",
         "uncertainty": ({"status": row["uncertainty_status"]}
                         if row["uncertainty_status"] else {}),
+        "gemini": ({
+            "status": row["gemini_status"],
+            "ai_assessment": row["gemini_assessment"] or "",
+            "summary": row["gemini_summary"] or "",
+            "evidence_quality": row["gemini_evidence_quality"] or "",
+            "recommended_action": row["gemini_recommended_action"] or "",
+            "suspicious_indicators": (
+                _json_value(row["gemini_indicators_json"], {}) or {}
+            ).get("suspicious") or [],
+            "benign_indicators": (
+                _json_value(row["gemini_indicators_json"], {}) or {}
+            ).get("benign") or [],
+            "limitations": _json_value(
+                row["gemini_limitations_json"], []) or [],
+            "model_agreement": row["gemini_model_agreement"] or "",
+            "analysed_at": row["gemini_timestamp"] or "",
+            "reason": "", "message": "", "model": "",
+            "from_cache": False,
+        } if row["gemini_status"] else None),
     }
 
 

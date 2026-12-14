@@ -93,6 +93,54 @@ dark theme tokens in `Smart_Phishing_URL_Detector/.streamlit/config.toml`;
 detection logic (`features.py`, `threat_intel.py`, `hybrid_detector.py`)
 is unchanged by the UI; persistence lives in `scan_history.py`.
 
+## Gemini AI security analysis (optional)
+
+Google Gemini is a third, *interpretive* engine alongside the ML models
+and VirusTotal. When enabled in the scanner, the app sends Gemini the
+evidence already gathered -- the URL text, the 19 extracted lexical
+features, all three ML predictions with four-class probabilities,
+model agreement/uncertainty state, and the VirusTotal status/counts (or
+an explicit "not checked") -- and Gemini returns a structured JSON
+explanation: AI assessment, summary, suspicious/benign indicators,
+evidence quality, recommended action, and limitations.
+
+What Gemini is **not**: it never visits or downloads the URL, cannot
+verify website ownership or registration, and its output is
+AI-generated interpretation, not verified threat intelligence. It is
+shown in its own clearly labelled panel, separate from the ML
+prediction and VirusTotal intelligence. If Gemini is disabled,
+unconfigured, rate-limited, or returns an invalid response, the ML and
+VirusTotal results are shown normally; "Gemini unavailable" never means
+the URL is benign. The submitted URL is treated as untrusted data in
+the prompt (prompt-injection guard), responses are schema-validated,
+and identical evidence is cached in memory to save quota.
+
+### Configuring Gemini
+
+1. Get a key from Google AI Studio (https://aistudio.google.com/apikey);
+   official docs: https://ai.google.dev/gemini-api/docs
+2. Add it locally -- never commit it, never paste a real key into chat
+   or source code; rotate immediately if exposed:
+
+   ```toml
+   # Smart_Phishing_URL_Detector/.streamlit/secrets.toml (gitignored)
+   [GEMINI]
+   API_KEY = "your-gemini-key-here"
+   MODEL = "gemini-2.5-flash"
+   ```
+
+   Or set environment variables `GEMINI_API_KEY` and optionally
+   `GEMINI_MODEL` (see `.env.example`). The SDK is the official
+   `google-genai` package; the model id is configurable without code
+   changes. Use the scanner toggle to enable/disable AI analysis per
+   scan. A configured key alone does not prove connectivity -- only a
+   successful analysis does, and the app says so honestly.
+
+Gemini results (assessment, summary, indicators, limitations,
+timestamp -- never the key or prompt) are stored with the scan in
+SQLite history; older scans show "Gemini analysis not available for
+this scan."
+
 ## Scan history storage (SQLite)
 
 Every successful scan is stored locally in
