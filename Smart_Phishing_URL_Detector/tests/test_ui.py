@@ -179,6 +179,25 @@ class TestButtonStyle(unittest.TestCase):
                     or '"collapsedControl"' in rule):
                 self.assertNotIn("display: none", rule, rule)
 
+    def test_no_status_pills_in_shell(self):
+        # User request: all status pills removed from top bar + sidebar.
+        # Page titles, branding, nav and university footer text remain;
+        # scanner toggles/panels and dashboard VT card are untouched.
+        self.assertFalse(hasattr(ui, "status_pill_html"))
+        css = ui.global_css()
+        self.assertNotIn(".pg-pill", css)
+        self.assertNotIn(".pg-topbar-right", css)
+        import inspect
+        self.assertEqual(list(inspect.signature(ui.render_sidebar).parameters),
+                         ["active_page"])
+        self.assertEqual(list(inspect.signature(ui.render_top_bar).parameters),
+                         ["page_key"])
+        src = Path(ui.__file__).read_text(encoding="utf-8")
+        for label in ("Operational", "VirusTotal not configured",
+                      "Gemini AI not configured", "AI Lab \u00b7 COMSATS Abbottabad"):
+            self.assertNotIn(label, src)
+        self.assertIn("COMSATS University Islamabad", src)
+
     def test_no_css_or_html_files_in_app_dir(self):
         # The only HTML allowed is the isolated Uiverse custom-component
         # frontend; no loose .css/.html files elsewhere in the app.

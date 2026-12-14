@@ -1809,7 +1809,6 @@ ui.inject_css()
 
 models, metrics, problems = load_artifacts()
 vt_configured = get_virustotal_api_key() is not None
-gemini_configured = get_gemini_config()[0] is not None
 st.session_state.setdefault("page", "dashboard")
 # Phase 6 QA: an unknown/stale page key must fall back to the dashboard
 # consistently (sidebar highlight, top bar, and rendered page agree).
@@ -1817,12 +1816,8 @@ if st.session_state["page"] not in {key for key, _label, _icon in ui.NAV_ITEMS}:
     st.session_state["page"] = "dashboard"
 active_page = st.session_state["page"]
 
-model_summary = (
-    " + ".join(SHORT_MODEL_NAMES.get(label, label) for label in models)
-    if models else "No models loaded"
-)
-ui.render_sidebar(active_page, bool(models), vt_configured, model_summary=model_summary, gemini_configured=gemini_configured)
-ui.render_top_bar(active_page, operational=bool(models), vt_configured=vt_configured)
+ui.render_sidebar(active_page)
+ui.render_top_bar(active_page)
 
 if active_page == "scanner":
     render_scanner(models, metrics, problems)
