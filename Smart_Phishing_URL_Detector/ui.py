@@ -270,16 +270,6 @@ def stat_card_html(icon, title, value, description, accent=None):
     )
 
 
-def status_pill_html(label, ok=True):
-    """Small status pill; green dot when ok, amber otherwise."""
-    dot = COLORS["success"] if ok else COLORS["warning"]
-    return (
-        '<span class="pg-pill">'
-        f'<span class="pg-dot" style="background:{dot}"></span>'
-        f"{html.escape(str(label))}</span>"
-    )
-
-
 def empty_state_html(title, message):
     return (
         '<div class="pg-empty">'
@@ -2571,11 +2561,6 @@ def global_css():
     border-bottom: 1px solid {c["border"]}; }}
   .pg-topbar-title {{ font-size: 1.45rem; font-weight: 800; color: {c["text"]}; line-height: 1.2; }}
   .pg-topbar-sub {{ font-size: .86rem; color: {c["text_secondary"]}; margin-top: 3px; }}
-  .pg-topbar-right {{ display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }}
-  .pg-pill {{ display: inline-flex; align-items: center; gap: 7px;
-    border: 1px solid {c["border"]}; background: {c["panel"]};
-    color: {c["text_secondary"]}; border-radius: 999px;
-    padding: 5px 12px; font-size: .78rem; font-weight: 600; white-space: nowrap; }}
   .pg-dot {{ width: 8px; height: 8px; border-radius: 50%; display: inline-block; }}
 
   /* Cards and panels */
@@ -2806,8 +2791,8 @@ def _set_page(page_key):
     st.session_state["page"] = page_key
 
 
-def render_sidebar(active_page, models_ready, vt_configured, model_summary="", gemini_configured=False):
-    """Brand + navigation + status footer. Buttons switch session page.
+def render_sidebar(active_page):
+    """Brand + navigation + university footer. Buttons switch session page.
 
     Navigation uses the animated Uiverse component (imported lazily so
     the pure helpers in this module stay importable without Streamlit);
@@ -2833,39 +2818,22 @@ def render_sidebar(active_page, models_ready, vt_configured, model_summary="", g
                     else "default"):
                 _set_page(page_key)
                 st.rerun()
-        models_label = model_summary or ("Models loaded" if models_ready else "No models loaded")
-        vt_label = "VirusTotal configured" if vt_configured else "VirusTotal not configured"
-        gemini_label = ("Gemini AI configured" if gemini_configured
-                        else "Gemini AI not configured")
         st.markdown(
             '<div class="pg-side-footer">'
-            + status_pill_html(models_label, ok=models_ready)
-            + "<br>"
-            + status_pill_html(vt_label, ok=vt_configured)
-            + "<br>"
-            + status_pill_html(gemini_label, ok=gemini_configured)
-            + "<br><br>COMSATS University Islamabad<br>Abbottabad Campus · AI Lab"
-            + "</div>",
+            "COMSATS University Islamabad<br>Abbottabad Campus · AI Lab"
+            "</div>",
             unsafe_allow_html=True,
         )
 
 
-def render_top_bar(page_key, operational, vt_configured):
+def render_top_bar(page_key):
+    """Page title/subtitle only (status pills removed per user request)."""
     title, subtitle = PAGE_TITLES.get(page_key, (APP_NAME, APP_SUBTITLE))
-    right = (
-        status_pill_html("Operational" if operational else "Degraded — models missing",
-                         ok=operational)
-        + status_pill_html(
-            "VirusTotal connected" if vt_configured else "VirusTotal not configured",
-            ok=vt_configured,
-        )
-        + status_pill_html("AI Lab · COMSATS Abbottabad", ok=True)
-    )
     st.markdown(
         '<div class="pg-topbar"><div>'
         f'<div class="pg-topbar-title">{html.escape(title)}</div>'
         f'<div class="pg-topbar-sub">{html.escape(subtitle)}</div>'
-        f'</div><div class="pg-topbar-right">{right}</div></div>',
+        "</div></div>",
         unsafe_allow_html=True,
     )
 
