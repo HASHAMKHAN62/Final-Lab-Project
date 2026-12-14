@@ -23,7 +23,10 @@ from sklearn.model_selection import (
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
+from evaluation import benign_false_positives
 from features import FEATURE_NAMES, extract_url_features, feature_vector
+from ml_pipeline import (IMPROVED_MODEL_FILE, IMPROVED_MODEL_NAME,
+                         RoutedImprovedModel)
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -200,9 +203,10 @@ def evaluate_model(name, model, X_train, y_train, X_test, y_test):
     phishing_actual = int((y_test == phishing_index).sum())
     phishing_correct = int(((y_test == phishing_index) & (test_predictions == phishing_index)).sum())
     phishing_missed = phishing_actual - phishing_correct
-    legitimate_as_phishing = int(
-        ((y_test != phishing_index) & (test_predictions == phishing_index)).sum()
-    )
+    # Correct false-positive accounting: actual benign only, benign
+    # support as denominator (see evaluation.py). The old counter summed
+    # every non-phishing actual class predicted as phishing.
+    false_positives = benign_false_positives(y_test, test_predictions)
 
     return {
         "train_accuracy": float(train_accuracy),
@@ -217,7 +221,7 @@ def evaluate_model(name, model, X_train, y_train, X_test, y_test):
         "phishing_actual": phishing_actual,
         "phishing_correct": phishing_correct,
         "phishing_missed": phishing_missed,
-        "legitimate_as_phishing": legitimate_as_phishing,
+        "benign_false_positives": false_positives,
         "probability_shape": list(probability_array.shape),
     }
 
@@ -385,7 +389,11 @@ def create_verification_report(metrics):
             f"- Actual phishing URLs: {result['phishing_actual']}",
             f"- Correctly identified phishing URLs: {result['phishing_correct']}",
             f"- Missed phishing URLs: {result['phishing_missed']}",
-            f"- Legitimate URLs incorrectly classified as phishing: {result['legitimate_as_phishing']}",
+            f"- Benign URLs incorrectly classified as phishing: "
+            f"{result['benign_false_positives']['benign_as_phishing']} "
+            f"({result['benign_false_positives']['benign_to_phishing_rate']:.4%} of benign)",
+            f"- Benign false-positive rate (any malicious category): "
+            f"{result['benign_false_positives']['benign_false_positive_rate']:.4%}",
             "- Per-class recall: " + json.dumps(
                 {category: report[category]["recall"] for category in ("benign", "defacement", "phishing", "malware")},
                 sort_keys=True,
@@ -526,6 +534,7 @@ def main():
     filenames = {
         "Logistic Regression": "logistic_regression.joblib",
         "Random Forest": "random_forest.joblib",
+        IMPROVED_MODEL_NAME: IMPROVED_MODEL_FILE,
     }
 
     evaluations = {}
@@ -555,6 +564,35 @@ def main():
         cv_results[name] = cv_result
         print(json.dumps(cv_result, sort_keys=True), flush=True)
 
+    # Improved primary pipeline (character TF-IDF + lexical), selected on
+    # a validation split carved from training data -- see
+    # ML_FALSE_POSITIVE_REPORT.md. It consumes raw URL strings; the
+    # pipeline canonicalises internally, so train/serve cannot drift.
+    # No 3-fold CV for this model: selection used the validation protocol
+    # and each fit is comparatively expensive; LR/RF CV is unchanged.
+    train_urls_list = clean_df.loc[train_index, "url"].astype(str).tolist()
+    test_urls_list = clean_df.loc[test_index, "url"].astype(str).tolist()
+    improved = RoutedImprovedModel()
+    print(f"\nTraining {IMPROVED_MODEL_NAME}...", flush=True)
+    evaluations[IMPROVED_MODEL_NAME] = evaluate_model(
+        IMPROVED_MODEL_NAME, improved, train_urls_list, y_train,
+        test_urls_list, y_test)
+    joblib.dump(improved, MODELS_DIR / IMPROVED_MODEL_FILE, compress=3)
+    del improved, train_urls_list, test_urls_list
+    gc.collect()
+    print(f"{IMPROVED_MODEL_NAME} testing accuracy: "
+          f"{evaluations[IMPROVED_MODEL_NAME]['test_accuracy']:.6f}",
+          flush=True)
+    print(f"{IMPROVED_MODEL_NAME} macro F1: "
+          f"{evaluations[IMPROVED_MODEL_NAME]['test_macro_f1']:.6f}",
+          flush=True)
+    print(f"{IMPROVED_MODEL_NAME} phishing recall: "
+          f"{evaluations[IMPROVED_MODEL_NAME]['phishing_recall']:.6f}",
+          flush=True)
+    print(f"{IMPROVED_MODEL_NAME} benign false-positive rate: "
+          f"{evaluations[IMPROVED_MODEL_NAME]['benign_false_positives']['benign_false_positive_rate']:.6f}",
+          flush=True)
+
     save_evaluation_plots(clean_df["type"].value_counts().to_dict(), evaluations)
 
     # Free the large matrices/dataframes before reloading artifacts.
@@ -575,15 +613,20 @@ def main():
         ("https://www.comsats.edu.pk", "benign"),
         ("https://paypal-secure-login.example.com/verify-account", "phishing"),
         ("http://192.168.50.20/free-password-update.exe", "malware"),
+        # Diagnostic false-positive case (university portal). Scenario
+        # label only; no hardcoding anywhere in the models.
+        ("https://sis.cuiatd.edu.pk/GenerateAppPassword.aspx", "benign"),
     ]
     prediction_results = {}
     for model_name, filename in filenames.items():
         loaded = joblib.load(MODELS_DIR / filename)
         model_predictions = []
         for url, illustrative_label in illustrative:
-            vector = np.asarray(feature_vector(url), dtype=float).reshape(1, -1)
-            predicted = int(loaded.predict(vector)[0])
-            probabilities = loaded.predict_proba(vector)[0].tolist()
+            model_input = ([url] if model_name == IMPROVED_MODEL_NAME
+                           else np.asarray(feature_vector(url),
+                                           dtype=float).reshape(1, -1))
+            predicted = int(loaded.predict(model_input)[0])
+            probabilities = loaded.predict_proba(model_input)[0].tolist()
             predicted_category = [key for key, value in LABEL_MAP.items() if value == predicted][0]
             model_predictions.append({
                 "url": url,
@@ -629,6 +672,7 @@ def main():
         "evaluation": evaluations,
         "feature_importance": feature_importance,
         "disk_loaded_predictions": prediction_results,
+        "primary_model": IMPROVED_MODEL_NAME,
         "label_map": LABEL_MAP,
         "feature_names": FEATURE_NAMES,
     }

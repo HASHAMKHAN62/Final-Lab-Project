@@ -245,6 +245,12 @@ def model_performance_rows(metrics):
             "macro_recall": report.get("recall"),
             "macro_f1": report.get("f1-score", report.get("macro F1")),
             "phishing_recall": result.get("phishing_recall"),
+            "benign_false_positive_rate":
+                (result.get("benign_false_positives") or {}).get(
+                    "benign_false_positive_rate"),
+            "benign_to_phishing_rate":
+                (result.get("benign_false_positives") or {}).get(
+                    "benign_to_phishing_rate"),
         })
     rows.sort(key=lambda row: row["accuracy"] or 0, reverse=True)
     return rows
@@ -368,7 +374,7 @@ def model_agreement(ml_predictions):
                            "check is possible."}
     if len(set(categories)) == 1:
         return {"status": "agree", "categories": categories,
-                "message": f"Both models agree: {CATEGORY_LABELS.get(categories[0], categories[0])}."}
+                "message": f"All models agree: {CATEGORY_LABELS.get(categories[0], categories[0])}."}
     labels = " vs ".join(
         CATEGORY_LABELS.get(c, c) for c in dict.fromkeys(categories))
     return {"status": "disagree", "categories": categories,
@@ -583,9 +589,11 @@ def scan_result_is_current(result, current_url):
 # ---------------------------------------------------------------------------
 
 # Display order for analytics: primary model first, baseline second.
-ANALYTICS_MODEL_ORDER = ["Random Forest", "Logistic Regression"]
+ANALYTICS_MODEL_ORDER = ["Improved (TF-IDF + lexical)", "Random Forest",
+                         "Logistic Regression"]
 MODEL_ROLES = {
-    "Random Forest": "Primary model",
+    "Improved (TF-IDF + lexical)": "Primary model",
+    "Random Forest": "Comparison",
     "Logistic Regression": "Baseline",
 }
 
@@ -716,6 +724,14 @@ _COMPARISON_SPECS = [
          "phishing_recall", (rep.get("phishing") or {}).get("recall"))), True),
     ("phishing_f1", "Phishing F1",
      lambda r, rep: _safe_float((rep.get("phishing") or {}).get("f1-score")), True),
+    ("benign_fpr", "Benign false-positive rate (lower is better)",
+     lambda r, rep: _safe_float(
+         (r.get("benign_false_positives") or {}).get(
+             "benign_false_positive_rate")), False),
+    ("benign_to_phishing", "Benign → phishing rate (lower is better)",
+     lambda r, rep: _safe_float(
+         (r.get("benign_false_positives") or {}).get(
+             "benign_to_phishing_rate")), False),
     ("train_accuracy", "Training accuracy",
      lambda r, rep: _safe_float(r.get("train_accuracy")), True),
     ("train_test_gap", "Train–test accuracy gap",
@@ -1164,6 +1180,7 @@ def history_record_from_result(result):
         } if hybrid is not None else None,
         "ml_predictions": result.get("ml_predictions") or {},
         "agreement": result.get("agreement") or {},
+        "uncertainty": result.get("uncertainty") or {},
         "features": result.get("features") or {},
     }
 
@@ -1668,9 +1685,10 @@ PROJECT_OBJECTIVES = [
     ("analytics", "Classify into four categories",
      "Label every scanned URL Benign, Defacement, Phishing, or "
      "Malware, with class probabilities."),
-    ("analytics", "Compare two machine learning models",
-     "Benchmark a Logistic Regression baseline against a Random "
-     "Forest on the same held-out test set with identical features."),
+    ("analytics", "Compare machine learning models",
+     "Benchmark the improved TF-IDF + lexical pipeline against "
+     "Random Forest and a Logistic Regression baseline on the same "
+     "held-out test set."),
     ("radar", "Enrich detection with VirusTotal",
      "Cross-check local predictions against VirusTotal vendor "
      "intelligence, shown separately and never merged into an ML label."),
@@ -1696,7 +1714,10 @@ ARCHITECTURE_STEPS = [
      "Local ML"),
     ("analytics", "Logistic Regression", "Baseline model predicts one "
      "of four categories with class probabilities.", "Local ML"),
-    ("analytics", "Random Forest", "Primary model predicts one of "
+    ("analytics", "Improved TF-IDF + lexical", "Primary pipeline "
+     "predicts one of four categories with class probabilities.",
+     "Local ML"),
+    ("analytics", "Random Forest", "Comparison model predicts one of "
      "four categories with class probabilities.", "Local ML"),
     ("radar", "VirusTotal lookup", "An existing VirusTotal report is "
      "looked up (API v3, lookup only, cached for one hour).",
@@ -1712,8 +1733,9 @@ ARCHITECTURE_STEPS = [
 ]
 
 ARCHITECTURE_LAYERS = [
-    ("Local machine learning", "features.py plus Logistic Regression "
-     "and Random Forest running entirely on this machine."),
+    ("Local machine learning", "features.py, ml_pipeline.py (character TF-IDF + lexical), "
+     "Random Forest and Logistic Regression running entirely on "
+     "this machine."),
     ("External VirusTotal service", "threat_intel.py queries an "
      "existing VirusTotal API v3 report; no URL is submitted or visited."),
     ("Hybrid assessment", "hybrid_detector.py explains how the two "
@@ -1731,8 +1753,9 @@ WORKFLOW_STEPS = [
      "schemes are rejected with an explanation instead of a prediction."),
     ("Step 3: Feature Extraction", "19 lexical features are counted "
      "from the canonicalised URL string."),
-    ("Step 4: Machine Learning Classification", "Logistic Regression "
-     "and Random Forest each predict Benign, Defacement, Phishing, or "
+    ("Step 4: Machine Learning Classification", "The improved pipeline, "
+     "Random Forest and Logistic Regression each predict Benign, "
+     "Defacement, Phishing, or "
      "Malware with probabilities."),
     ("Step 5: VirusTotal Lookup", "An existing VirusTotal report is "
      "looked up when the external check is enabled and configured."),
@@ -1749,7 +1772,7 @@ MODULE_MAP = [
      "analytics, history, about."),
     ("ui.py", "PHISHGUARD AI theme, components, and pure display "
      "helpers. Presentation only."),
-    ("features.py", "URL validation, canonicalisation, and the 11 "
+    ("features.py", "URL validation, canonicalisation, and the 19 "
      "lexical features shared by training and prediction."),
     ("threat_intel.py", "VirusTotal API v3 lookup, response parsing, "
      "error/rate-limit handling, in-memory cache."),
@@ -1757,6 +1780,10 @@ MODULE_MAP = [
      "the VirusTotal result into an explained assessment."),
     ("scan_history.py", "Persistent local SQLite scan-history storage "
      "(parameterised queries, no secrets stored)."),
+    ("ml_pipeline.py", "Improved character TF-IDF + lexical pipeline "
+     "(raw URL in, four-class probabilities out)."),
+    ("uncertainty.py", "Validation-derived confidence bands and "
+     "honest verdict wording."),
     ("train_models.py", "Dataset cleaning, training, evaluation, "
      "plots, metrics.json, and the verification report."),
 ]
@@ -1887,11 +1914,19 @@ def category_cards_data(metrics):
 
 
 _MODEL_DESCRIPTIONS = {
+    "Improved (TF-IDF + lexical)": (
+        "Primary model. Character TF-IDF (3-5 grams over the "
+        "canonicalised URL) unioned with the 19 lexical features, "
+        "classified by multinomial logistic regression; host-only "
+        "URLs route to the lexical Random Forest. Selected on "
+        "validation data for lower benign false positives with higher "
+        "phishing recall; see ML_FALSE_POSITIVE_REPORT.md."
+    ),
     "Random Forest": (
-        "Primary model. Classifies URLs using an ensemble of decision "
-        "trees (100 trees, random_state=42, as configured in "
+        "Comparison model. Classifies URLs using an ensemble of "
+        "decision trees (100 trees, random_state=42, as configured in "
         "train_models.py), capturing non-linear interactions between "
-        "lexical features; the scanner default when available."
+        "lexical features."
     ),
     "Logistic Regression": (
         "Baseline model. Classifies URL feature patterns into the four "

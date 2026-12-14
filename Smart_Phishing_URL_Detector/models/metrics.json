@@ -28,29 +28,29 @@
     },
     "Random Forest": {
       "fold_accuracy": [
-        0.9069692627145907,
+        0.9069634135641798,
         0.9077705963208844,
         0.9074430438978738
       ],
       "fold_macro_f1": [
-        0.8796432218903855,
+        0.8796351857127928,
         0.8816513605854344,
         0.8808487711480177
       ],
       "fold_macro_precision": [
-        0.9038651172405543,
+        0.9038605537689535,
         0.9046269473093548,
         0.9042160133497384
       ],
       "fold_macro_recall": [
-        0.8597586213314011,
+        0.859748657202266,
         0.8627882842998548,
         0.8615325628785556
       ],
-      "mean_accuracy": 0.9073943009777828,
-      "mean_macro_f1": 0.8807144512079459,
-      "mean_macro_precision": 0.9042360259665493,
-      "mean_macro_recall": 0.8613598228366038
+      "mean_accuracy": 0.9073923512609793,
+      "mean_macro_f1": 0.8807117724820817,
+      "mean_macro_precision": 0.9042345048093489,
+      "mean_macro_recall": 0.8613565014602255
     }
   },
   "dataset": {
@@ -79,6 +79,92 @@
     "total_original_records": 651191
   },
   "disk_loaded_predictions": {
+    "Improved (TF-IDF + lexical)": [
+      {
+        "illustrative_expected_category": "benign",
+        "matches": true,
+        "predicted_category": "benign",
+        "probabilities": [
+          0.6673333333333332,
+          0.0,
+          0.33266666666666667,
+          0.0
+        ],
+        "url": "https://www.google.com"
+      },
+      {
+        "illustrative_expected_category": "benign",
+        "matches": true,
+        "predicted_category": "benign",
+        "probabilities": [
+          0.7877806433479948,
+          0.0,
+          0.1779704069300923,
+          0.0342489497219131
+        ],
+        "url": "https://github.com"
+      },
+      {
+        "illustrative_expected_category": "benign",
+        "matches": true,
+        "predicted_category": "benign",
+        "probabilities": [
+          0.98,
+          0.0,
+          0.02,
+          0.0
+        ],
+        "url": "https://www.wikipedia.org"
+      },
+      {
+        "illustrative_expected_category": "benign",
+        "matches": true,
+        "predicted_category": "benign",
+        "probabilities": [
+          0.7481666666666666,
+          0.0,
+          0.25183333333333335,
+          0.0
+        ],
+        "url": "https://www.comsats.edu.pk"
+      },
+      {
+        "illustrative_expected_category": "phishing",
+        "matches": true,
+        "predicted_category": "phishing",
+        "probabilities": [
+          0.34675356867523877,
+          1.20174254726566e-05,
+          0.6531444576592995,
+          8.995623998915499e-05
+        ],
+        "url": "https://paypal-secure-login.example.com/verify-account"
+      },
+      {
+        "illustrative_expected_category": "malware",
+        "matches": true,
+        "predicted_category": "malware",
+        "probabilities": [
+          1.5803717863169236e-05,
+          8.186889348369426e-09,
+          0.009679007067320378,
+          0.9903051810279272
+        ],
+        "url": "http://192.168.50.20/free-password-update.exe"
+      },
+      {
+        "illustrative_expected_category": "benign",
+        "matches": false,
+        "predicted_category": "phishing",
+        "probabilities": [
+          0.2652096073010935,
+          0.12019746662206388,
+          0.611159588684627,
+          0.0034333373922155615
+        ],
+        "url": "https://sis.cuiatd.edu.pk/GenerateAppPassword.aspx"
+      }
+    ],
     "Logistic Regression": [
       {
         "illustrative_expected_category": "benign",
@@ -151,6 +237,18 @@
           0.04913720153220157
         ],
         "url": "http://192.168.50.20/free-password-update.exe"
+      },
+      {
+        "illustrative_expected_category": "benign",
+        "matches": true,
+        "predicted_category": "benign",
+        "probabilities": [
+          0.533444554102521,
+          0.042953830851727035,
+          0.41757638281247483,
+          0.0060252322332772605
+        ],
+        "url": "https://sis.cuiatd.edu.pk/GenerateAppPassword.aspx"
       }
     ],
     "Random Forest": [
@@ -173,8 +271,8 @@
         "probabilities": [
           0.7877806433479948,
           0.0,
-          0.17797040693009225,
-          0.03424894972191309
+          0.1779704069300923,
+          0.0342489497219131
         ],
         "url": "https://github.com"
       },
@@ -225,12 +323,127 @@
           0.4
         ],
         "url": "http://192.168.50.20/free-password-update.exe"
+      },
+      {
+        "illustrative_expected_category": "benign",
+        "matches": false,
+        "predicted_category": "phishing",
+        "probabilities": [
+          0.3875,
+          0.08,
+          0.5225,
+          0.01
+        ],
+        "url": "https://sis.cuiatd.edu.pk/GenerateAppPassword.aspx"
       }
     ]
   },
   "evaluation": {
+    "Improved (TF-IDF + lexical)": {
+      "accuracy_difference": 0.024790516565789233,
+      "benign_false_positives": {
+        "benign_as_any_malicious": 2929,
+        "benign_as_defacement": 172,
+        "benign_as_malware": 27,
+        "benign_as_phishing": 2730,
+        "benign_false_positive_rate": 0.03421089515978322,
+        "benign_support": 85616,
+        "benign_to_defacement_rate": 0.002008970285927864,
+        "benign_to_malware_rate": 0.000315361614651467,
+        "benign_to_phishing_rate": 0.03188656325920389
+      },
+      "classification_report": {
+        "accuracy": 0.9319940104816571,
+        "benign": {
+          "f1-score": 0.9520284156654597,
+          "precision": 0.9386543460739463,
+          "recall": 0.9657891048402167,
+          "support": 85616.0
+        },
+        "defacement": {
+          "f1-score": 0.985301809812742,
+          "precision": 0.9824241159904037,
+          "recall": 0.9881964117091596,
+          "support": 19062.0
+        },
+        "macro avg": {
+          "f1-score": 0.917120980651636,
+          "precision": 0.932521495790183,
+          "recall": 0.9038212621214918,
+          "support": 128224.0
+        },
+        "malware": {
+          "f1-score": 0.9641003460207612,
+          "precision": 0.9865014383713211,
+          "recall": 0.9426940156481286,
+          "support": 4729.0
+        },
+        "phishing": {
+          "f1-score": 0.7670533511075814,
+          "precision": 0.8225060827250609,
+          "recall": 0.7186055162884626,
+          "support": 18817.0
+        },
+        "weighted avg": {
+          "f1-score": 0.9302748422946409,
+          "precision": 0.9298809992916421,
+          "recall": 0.9319940104816571,
+          "support": 128224.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          82687,
+          172,
+          2730,
+          27
+        ],
+        [
+          146,
+          18837,
+          73,
+          6
+        ],
+        [
+          5106,
+          161,
+          13522,
+          28
+        ],
+        [
+          152,
+          4,
+          115,
+          4458
+        ]
+      ],
+      "macro_f1_difference": 0.030915449523328142,
+      "phishing_actual": 18817,
+      "phishing_correct": 13522,
+      "phishing_missed": 5295,
+      "phishing_recall": 0.7186055162884626,
+      "probability_shape": [
+        128224,
+        4
+      ],
+      "test_accuracy": 0.9319940104816571,
+      "test_macro_f1": 0.917120980651636,
+      "train_accuracy": 0.9567845270474463,
+      "train_macro_f1": 0.9480364301749642
+    },
     "Logistic Regression": {
       "accuracy_difference": 0.0002822546554311911,
+      "benign_false_positives": {
+        "benign_as_any_malicious": 4137,
+        "benign_as_defacement": 2325,
+        "benign_as_malware": 58,
+        "benign_as_phishing": 1754,
+        "benign_false_positive_rate": 0.04832040740048589,
+        "benign_support": 85616,
+        "benign_to_defacement_rate": 0.02715613903943188,
+        "benign_to_malware_rate": 0.0006774434685105588,
+        "benign_to_phishing_rate": 0.02048682489254345
+      },
       "classification_report": {
         "accuracy": 0.7670014973795857,
         "benign": {
@@ -296,7 +509,6 @@
           2534
         ]
       ],
-      "legitimate_as_phishing": 2055,
       "macro_f1_difference": 0.0020810970235976,
       "phishing_actual": 18817,
       "phishing_correct": 2509,
@@ -313,6 +525,17 @@
     },
     "Random Forest": {
       "accuracy_difference": 0.06277485990619369,
+      "benign_false_positives": {
+        "benign_as_any_malicious": 3613,
+        "benign_as_defacement": 599,
+        "benign_as_malware": 38,
+        "benign_as_phishing": 2976,
+        "benign_false_positive_rate": 0.04220005606428705,
+        "benign_support": 85616,
+        "benign_to_defacement_rate": 0.0069963558213418054,
+        "benign_to_malware_rate": 0.00044384227247243503,
+        "benign_to_phishing_rate": 0.03475985797047281
+      },
       "classification_report": {
         "accuracy": 0.9117715872223608,
         "benign": {
@@ -378,8 +601,7 @@
           4299
         ]
       ],
-      "legitimate_as_phishing": 3352,
-      "macro_f1_difference": 0.08130246919055739,
+      "macro_f1_difference": 0.08130274921258962,
       "phishing_actual": 18817,
       "phishing_correct": 12456,
       "phishing_missed": 6361,
@@ -391,7 +613,7 @@
       "test_accuracy": 0.9117715872223608,
       "test_macro_f1": 0.8880163725210984,
       "train_accuracy": 0.9745464471285545,
-      "train_macro_f1": 0.9693188417116558
+      "train_macro_f1": 0.9693191217336881
     }
   },
   "feature_importance": {
@@ -442,6 +664,7 @@
     "malware": 3,
     "phishing": 2
   },
+  "primary_model": "Improved (TF-IDF + lexical)",
   "training": {
     "overlap_count": 0,
     "test_class_counts": {

@@ -289,16 +289,25 @@ Final-Lab-Project/
 
 ## Results (held-out test set, from `models/metrics.json`)
 
-These are the retrained 19-feature results after removing the
-`is_https` poison feature (see `features.py`). They are lower than the
-previously recorded 93.9% Random Forest accuracy, which was flattered
-by scheme leakage in the dataset distribution while real benign
-homepages (google.com, github.com) were classified as phishing.
+After the false-positive investigation (see
+`Smart_Phishing_URL_Detector/ML_FALSE_POSITIVE_REPORT.md`), the primary
+model is a routed pipeline: character TF-IDF + 19 lexical features for
+URLs with a path/query, lexical Random Forest for host-only URLs.
+Random Forest and Logistic Regression are preserved for comparison.
+Benign false-positive rate = benign URLs predicted as any malicious
+category, over all benign URLs.
 
-| Model | Accuracy | Macro F1 | Phishing recall |
-| --- | --- | --- | --- |
-| Random Forest | 91.2% | 0.888 | 66.2% |
-| Logistic Regression (baseline) | 76.7% | 0.608 | 13.3% |
+| Model | Accuracy | Macro F1 | Phishing recall | Benign FPR |
+| --- | --- | --- | --- | --- |
+| Improved (TF-IDF + lexical, primary) | 93.2% | 0.917 | 71.9% | 3.42% |
+| Random Forest (comparison) | 91.2% | 0.888 | 66.2% | 4.22% |
+| Logistic Regression (baseline) | 76.7% | 0.608 | 13.3% | 4.83% |
+
+Retrain locally after pulling (`python train_models.py` inside
+`Smart_Phishing_URL_Detector/`); model artifacts are gitignored.
+Borderline or model-disagreement predictions are shown as
+low-confidence potential threats requiring verification, never as
+confirmed threats.
 
 ## Tests
 
