@@ -2473,7 +2473,46 @@ def global_css():
 <style>
   .stApp {{ background: {c["background"]}; color: {c["text"]}; }}
   [data-testid="stHeader"] {{ background: transparent; }}
-  [data-testid="stToolbar"] {{ display: none; }}
+  /* Keep the toolbar itself rendered: in Streamlit 1.68 the sidebar
+     reopen control (stExpandSidebarButton; older builds used
+     stSidebarCollapsedControl / collapsedControl) lives inside
+     stToolbar, so display:none on the toolbar traps the user with a
+     closed sidebar and no way back. Hide only the right-hand chrome. */
+  [data-testid="stToolbar"] {{ display: flex !important; visibility: visible !important; }}
+  [data-testid="stToolbarActions"],
+  [data-testid="stStatusWidget"],
+  [data-testid="stAppDeployButton"],
+  #MainMenu {{ display: none !important; }}
+  /* Sidebar reopen control: always visible, high contrast on #080808. */
+  [data-testid="stExpandSidebarButton"],
+  [data-testid="stSidebarCollapsedControl"],
+  [data-testid="collapsedControl"] {{
+    display: flex !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    position: fixed !important;
+    top: 0.6rem; left: 0.6rem;
+    z-index: 1000001 !important;
+    width: 2.4rem; height: 2.4rem;
+    align-items: center; justify-content: center;
+    background: {c["accent"]} !important;
+    border: 1px solid {c["accent_secondary"]} !important;
+    border-radius: 10px !important;
+    color: #FFFFFF !important;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, .55);
+    cursor: pointer;
+  }}
+  [data-testid="stExpandSidebarButton"]:hover,
+  [data-testid="stSidebarCollapsedControl"]:hover,
+  [data-testid="collapsedControl"]:hover {{
+    background: {c["accent_secondary"]} !important;
+    color: #FFFFFF !important;
+  }}
+  [data-testid="stExpandSidebarButton"] svg,
+  [data-testid="stSidebarCollapsedControl"] svg,
+  [data-testid="collapsedControl"] svg {{
+    color: #FFFFFF !important; fill: #FFFFFF !important;
+  }}
   .block-container {{ padding-top: 1.2rem; padding-bottom: 2.5rem; max-width: 1280px; }}
   h1, h2, h3, h4 {{ color: {c["text"]}; letter-spacing: -0.01em; }}
   p, li, label, .stCaption {{ color: {c["text"]}; }}
@@ -2486,7 +2525,20 @@ def global_css():
     min-width: 264px; max-width: 264px;
   }}
   [data-testid="stSidebar"] .block-container {{ padding-top: 1.1rem; }}
-  [data-testid="stSidebarCollapseButton"] {{ color: {c["text_secondary"]}; }}
+  [data-testid="stSidebarCollapseButton"] {{
+    display: flex !important; visibility: visible !important; opacity: 1 !important;
+    color: #FFFFFF !important;
+    background: {c["panel"]} !important;
+    border: 1px solid {c["border"]} !important;
+    border-radius: 8px !important;
+  }}
+  [data-testid="stSidebarCollapseButton"]:hover {{
+    background: {c["accent"]} !important; color: #FFFFFF !important;
+    border-color: {c["accent_secondary"]} !important;
+  }}
+  [data-testid="stSidebarCollapseButton"] svg {{
+    color: #FFFFFF !important; fill: #FFFFFF !important;
+  }}
   .pg-brand {{ display: flex; gap: 12px; align-items: center; padding: 2px 2px 14px; }}
   .pg-brand-name {{ font-size: 1.12rem; font-weight: 800; letter-spacing: .04em; color: {c["text"]}; line-height: 1.15; }}
   .pg-brand-name span {{ color: {c["accent"]}; }}
