@@ -174,7 +174,8 @@ class ProjectHygieneTests(unittest.TestCase):
     def test_entry_point_and_modules_exist(self):
         for name in ("app.py", "ui.py", "features.py", "threat_intel.py",
                      "hybrid_detector.py", "scan_history.py",
-                     "train_models.py", "requirements.txt"):
+                     "model_artifacts.py", "train_models.py",
+                     "requirements.txt"):
             self.assertTrue((BASE / name).is_file(), name)
 
     def test_requirements_cover_third_party_imports(self):
@@ -194,7 +195,8 @@ class ProjectHygieneTests(unittest.TestCase):
         used = set()
         for module in ("app.py", "ui.py", "features.py", "threat_intel.py",
                        "hybrid_detector.py", "scan_history.py",
-                       "train_models.py", "gemini_service.py"):
+                       "model_artifacts.py", "train_models.py",
+                       "gemini_service.py"):
             tree = ast.parse((BASE / module).read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
@@ -243,7 +245,8 @@ class ProjectHygieneTests(unittest.TestCase):
         # Long hex strings would look like a pasted API key.
         import re
         for module in ("app.py", "ui.py", "threat_intel.py",
-                       "hybrid_detector.py", "scan_history.py"):
+                       "hybrid_detector.py", "scan_history.py",
+                       "model_artifacts.py"):
             source = (BASE / module).read_text(encoding="utf-8")
             self.assertIsNone(re.search(r"\b[0-9a-fA-F]{64}\b", source),
                               module)

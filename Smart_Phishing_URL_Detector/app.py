@@ -29,6 +29,8 @@ are unchanged; persistence lives in scan_history.py.
 
 import html
 import json
+import os
+import uuid
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -38,6 +40,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
 
+import model_artifacts
 import scan_history
 import ui
 from components.uiverse_button import uiverse_button
@@ -100,6 +103,45 @@ GROUP_MEMBERS = [
 PROJECT_INSTRUCTOR = "Areej Bashir Khan"
 PROJECT_UNIVERSITY = "COMSATS University Islamabad, Abbottabad Campus"
 
+# Public deployment (Streamlit Community Cloud) history note. Wording is
+# deliberately exact: rows are scoped, not deleted at session end.
+PUBLIC_HISTORY_NOTE = (
+    "Public deployment: scan history shows only your session's scans. "
+    "They are not shared with other visitors and become inaccessible "
+    "when your session ends; rows may remain in the server's ephemeral "
+    "database until it restarts, scoped to a session id nobody else "
+    "can use.")
+
+
+def get_deployment_secrets():
+    """[DEPLOYMENT] secrets section as a plain dict ({} when absent)."""
+    try:
+        section = st.secrets["DEPLOYMENT"]
+        return {key: section[key] for key in section}
+    except Exception:
+        return {}
+
+
+def is_public_deployment():
+    """Public mode via PHISHGUARD_PUBLIC_DEPLOYMENT env or [DEPLOYMENT]
+    PUBLIC secret. Local runs (neither set) are unchanged."""
+    return model_artifacts.is_public_deployment(
+        os.environ, get_deployment_secrets())
+
+
+def history_session_id():
+    """Per-session history scope in public mode; None locally.
+
+    The uuid lives only in this visitor's session state, so dashboard
+    counts, history, export, delete and clear can only ever touch this
+    session's rows.
+    """
+    if not is_public_deployment():
+        return None
+    if "history_session_id" not in st.session_state:
+        st.session_state["history_session_id"] = str(uuid.uuid4())
+    return st.session_state["history_session_id"]
+
 
 @st.cache_resource
 def load_artifacts():
@@ -109,10 +151,24 @@ def load_artifacts():
     Regression baseline. Returns (models, metrics, problems).
     """
     models, problems = {}, []
+    # Public deployment: artifacts are gitignored, so download any
+    # missing ones from the configured base URL (e.g. GitHub Release
+    # assets) before loading. No base URL configured = no network call
+    # and the usual local "not present" guidance below. Download
+    # failures are reported as problems, never faked as loaded models.
+    deployment_secrets = get_deployment_secrets()
+    download_problems = model_artifacts.ensure_model_artifacts(
+        MODELS_DIR, MODEL_FILES.values(),
+        base_url=model_artifacts.artifact_base_url(
+            os.environ, deployment_secrets),
+        checksums=model_artifacts.artifact_checksums(
+            os.environ, deployment_secrets))
+    problems.extend(download_problems.values())
     for label, filename in MODEL_FILES.items():
         path = MODELS_DIR / filename
         if not path.exists():
-            problems.append(f"{label.split(' (')[0]} model file ({filename}) is not present.")
+            if filename not in download_problems:
+                problems.append(f"{label.split(' (')[0]} model file ({filename}) is not present.")
             continue
         try:
             model = joblib.load(path)
@@ -243,7 +299,9 @@ def record_scan(result):
     failure never hides the scan result itself, it is reported alongside.
     """
     try:
-        scan_id = scan_history.add_scan(ui.history_record_from_result(result))
+        scan_id = scan_history.add_scan(
+            ui.history_record_from_result(result),
+            session_id=history_session_id())
         return scan_id, None
     except scan_history.ScanHistoryError as exc:
         return None, str(exc)
@@ -252,7 +310,8 @@ def record_scan(result):
 def load_history_records():
     """All stored scans (newest first) or (None, error) if unavailable."""
     try:
-        return scan_history.list_scans(sort="Newest First"), None
+        return scan_history.list_scans(
+            sort="Newest First", session_id=history_session_id()), None
     except scan_history.ScanHistoryError as exc:
         return None, str(exc)
 
@@ -271,8 +330,13 @@ def render_dashboard(metrics, vt_configured):
     history, history_error = load_history_records()
     history = history or []
     counts = ui.aggregate_history(history)
-    empty_note = ("No scans stored yet" if counts["total"] == 0
-                  else "Stored locally in SQLite")
+    public = is_public_deployment()
+    if counts["total"] == 0:
+        empty_note = "No scans stored yet"
+    elif public:
+        empty_note = "Only your session's scans"
+    else:
+        empty_note = "Stored locally in SQLite"
 
     ui.render_stat_cards([
         ui.stat_card_html("link", "Total URLs Analyzed", ui.format_count(counts["total"]),
@@ -372,7 +436,9 @@ def render_dashboard(metrics, vt_configured):
 
     st.markdown(ui.section_header_html(
         "Recent Activity",
-        "Latest stored scans (query parameters masked in this preview)"),
+        ("Latest scans from your session only (query parameters masked "
+         "in this preview). " + PUBLIC_HISTORY_NOTE if public else
+         "Latest stored scans (query parameters masked in this preview)")),
         unsafe_allow_html=True)
     if history_error:
         st.markdown(ui.empty_state_html(
@@ -395,9 +461,10 @@ def render_dashboard(metrics, vt_configured):
     else:
         st.markdown(ui.empty_state_html(
             "No scans yet",
-            "Run your first URL scan and it will appear here. Scans are "
-            "stored locally in SQLite until you delete them from "
-            "Scan History."),
+            "Run your first URL scan and it will appear here. "
+            + (PUBLIC_HISTORY_NOTE if public else
+               "Scans are stored locally in SQLite until you delete "
+               "them from Scan History.")),
             unsafe_allow_html=True)
         st.write("")
         if uiverse_button("OPEN URL SCANNER", key="dashboard_open_scanner"):
@@ -1402,10 +1469,16 @@ def render_history_detail(entry, metrics):
 
 
 def render_history(metrics):
+    public = is_public_deployment()
+    if public:
+        privacy = PUBLIC_HISTORY_NOTE
+    else:
+        privacy = (
+            "Scans are stored locally in SQLite "
+            "(<code>Smart_Phishing_URL_Detector/data/scan_history.db</code>, "
+            "gitignored) and remain until you delete them below.")
     st.markdown(
-        '<div class="pg-privacy">Scans are stored locally in SQLite '
-        "(<code>Smart_Phishing_URL_Detector/data/scan_history.db</code>, "
-        "gitignored) and remain until you delete them below. Query "
+        '<div class="pg-privacy">' + privacy + " Query "
         "parameters are masked in previews; the full URL appears only in "
         "the detail view and in a CSV export you start. The VirusTotal "
         "API key and raw API responses are never stored.</div>",
@@ -1424,7 +1497,9 @@ def render_history(metrics):
     ui.render_stat_cards([
         ui.stat_card_html("link", "Total Scans",
                           ui.format_count(summary["total"]),
-                          "Stored scan records", accent=ui.COLORS["accent"]),
+                          "Only your session's scans" if public
+                          else "Stored scan records",
+                          accent=ui.COLORS["accent"]),
         ui.stat_card_html("check", "Benign URLs",
                           ui.format_count(summary["benign"]),
                           "Primary model: benign", accent=ui.COLORS["success"]),
@@ -1443,7 +1518,8 @@ def render_history(metrics):
         st.markdown(ui.empty_state_html(
             "No scans performed yet",
             "URLs you scan will be stored here with their ML predictions, "
-            "VirusTotal result, and hybrid assessment for later investigation."),
+            "VirusTotal result, and hybrid assessment for later investigation."
+            + (" " + PUBLIC_HISTORY_NOTE if public else "")),
             unsafe_allow_html=True)
         st.write("")
         if uiverse_button("OPEN URL SCANNER", key="history_open_scanner"):
@@ -1516,7 +1592,8 @@ def render_history(metrics):
     try:
         filtered = scan_history.list_scans(
             search=search, category=category, threat_status=threat_status,
-            date_from=date_from, date_to=date_to, sort=sort)
+            date_from=date_from, date_to=date_to, sort=sort,
+            session_id=history_session_id())
     except (scan_history.ScanHistoryError, ValueError) as exc:
         st.markdown(ui.empty_state_html(
             "Scan history could not be loaded", str(exc)),
@@ -1529,7 +1606,8 @@ def render_history(metrics):
         or sort != ui.HISTORY_SORT_OPTIONS[0]
     st.markdown(
         f'<div class="pg-history-count">Showing {len(filtered)} of '
-        f'{len(history)} stored scans.</div>',
+        f'{len(history)} stored scans'
+        f'{" in your session" if public else ""}.</div>',
         unsafe_allow_html=True)
 
     action_a, action_b, action_c = st.columns([1, 1, 2])
@@ -1552,14 +1630,16 @@ def render_history(metrics):
 
     if st.session_state.get("history_confirm_clear"):
         st.warning(
-            f"Delete all {len(history)} stored scan record(s)? "
+            f"Delete all {len(history)} stored scan record(s)"
+            f"{' in your session' if public else ''}? "
             "This cannot be undone.")
         confirm_col, cancel_col = st.columns(2)
         with confirm_col:
             if uiverse_button("YES, DELETE ALL HISTORY",
                               key="history_clear_yes", variant="danger"):
                 try:
-                    removed = scan_history.clear_history()
+                    removed = scan_history.clear_history(
+                        session_id=history_session_id())
                     st.session_state["history_notice"] = (
                         f"Cleared scan history: {removed} record(s) deleted.")
                 except scan_history.ScanHistoryError as exc:
@@ -1607,6 +1687,8 @@ def render_history(metrics):
 
     st.markdown(ui.section_header_html(
         "Manage this record",
+        "Deletion is permanent and only affects your session's history."
+        if public else
         "Deletion is permanent and only affects the local database."),
         unsafe_allow_html=True)
     if st.session_state.get("history_confirm_delete_id") == selected_id:
@@ -1616,7 +1698,8 @@ def render_history(metrics):
             if uiverse_button("YES, DELETE THIS SCAN",
                               key="history_delete_yes", variant="danger"):
                 try:
-                    removed = scan_history.delete_scan(selected_id)
+                    removed = scan_history.delete_scan(
+                        selected_id, session_id=history_session_id())
                     st.session_state["history_notice"] = (
                         f"Scan #{selected_id} deleted."
                         if removed else
