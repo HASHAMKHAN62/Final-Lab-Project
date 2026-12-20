@@ -19,6 +19,14 @@ Privacy / security rules enforced here:
 
 All failures raise :class:`ScanHistoryError` so the UI can show a polished
 "storage unavailable" state instead of crashing.
+
+Public-deployment scoping: every function accepts an optional
+``session_id``. ``None`` (the local default) keeps the original
+single-user behaviour exactly. A session id scopes reads, deletes,
+clear and summary to that session's rows only, so visitors of a public
+deployment never see or delete each other's history. Rows are not
+deleted when a session ends; they stay in the (ephemeral) database
+scoped to a session id that no other visitor can present.
 """
 
 import json
@@ -116,7 +124,8 @@ CREATE TABLE IF NOT EXISTS scans (
     gemini_indicators_json TEXT,
     gemini_limitations_json TEXT,
     gemini_model_agreement TEXT,
-    gemini_timestamp TEXT
+    gemini_timestamp TEXT,
+    session_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_scans_timestamp ON scans (timestamp);
 CREATE INDEX IF NOT EXISTS idx_scans_category ON scans (primary_category);
@@ -135,7 +144,7 @@ _COLUMNS = (
     "gemini_status", "gemini_assessment", "gemini_summary",
     "gemini_evidence_quality", "gemini_recommended_action",
     "gemini_indicators_json", "gemini_limitations_json",
-    "gemini_model_agreement", "gemini_timestamp",
+    "gemini_model_agreement", "gemini_timestamp", "session_id",
 )
 
 
@@ -166,10 +175,14 @@ def _connect(db_path=None):
                        "gemini_recommended_action",
                        "gemini_indicators_json",
                        "gemini_limitations_json",
-                       "gemini_model_agreement", "gemini_timestamp"):
+                       "gemini_model_agreement", "gemini_timestamp",
+                       "session_id"):
             if column not in existing:
                 connection.execute(
                     f"ALTER TABLE scans ADD COLUMN {column} TEXT")
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_scans_session "
+            "ON scans (session_id)")
         connection.commit()
         return connection
     except (OSError, sqlite3.Error) as exc:
@@ -240,7 +253,22 @@ def _int_or_none(value):
         return None
 
 
-def _record_values(record):
+def _normalize_session_id(session_id):
+    """None = local/unscoped; a non-empty string scopes to one session.
+
+    An empty/blank id is rejected rather than silently treated as
+    unscoped, so a wiring bug can never expose every visitor's rows.
+    """
+    if session_id is None:
+        return None
+    value = str(session_id).strip()
+    if not value:
+        raise ScanHistoryError(
+            "An empty session id cannot scope scan history.")
+    return value
+
+
+def _record_values(record, session_id=None):
     """Map a ui.history_record_from_result dict to database columns."""
     record = record or {}
     predictions = record.get("ml_predictions") or {}
@@ -319,17 +347,18 @@ def _record_values(record):
         "gemini_model_agreement":
             (gemini or {}).get("model_agreement") or None,
         "gemini_timestamp": (gemini or {}).get("analysed_at") or None,
+        "session_id": _normalize_session_id(session_id),
     }
 
 
-def add_scan(record, db_path=None):
+def add_scan(record, db_path=None, session_id=None):
     """Store one completed scan; return its unique scan ID.
 
     Only successful scans should be passed in (the scanner validates the
     URL before this is called); a VirusTotal-unavailable status is stored
     as-is rather than dropped.
     """
-    values = _record_values(record)
+    values = _record_values(record, session_id=session_id)
     if not values["url"]:
         raise ScanHistoryError("A scan record without a URL cannot be stored.")
     placeholders = ", ".join("?" for _ in _COLUMNS)
@@ -437,7 +466,7 @@ def _like_pattern(text):
 
 def list_scans(db_path=None, search="", category="All",
                threat_status="All", date_from=None, date_to=None,
-               sort="Newest First", limit=None):
+               sort="Newest First", limit=None, session_id=None):
     """Return stored scans matching all filters, in the requested order.
 
     ``date_from`` is inclusive and ``date_to`` exclusive (datetimes or ISO
@@ -450,6 +479,10 @@ def list_scans(db_path=None, search="", category="All",
         raise ValueError("The start date must be before the end date.")
 
     clauses, params = [], []
+    session_id = _normalize_session_id(session_id)
+    if session_id is not None:
+        clauses.append("session_id = ?")
+        params.append(session_id)
     needle = str(search or "").strip().lower()
     if needle:
         pattern = _like_pattern(needle)
@@ -512,13 +545,20 @@ def list_scans(db_path=None, search="", category="All",
     return [_row_to_record(row) for row in rows]
 
 
-def get_scan(scan_id, db_path=None):
-    """One stored scan by ID, or None. The ID is bound as data."""
+def get_scan(scan_id, db_path=None, session_id=None):
+    """One stored scan by ID, or None. The ID is bound as data.
+
+    With a session id, another session's scan reads as not found.
+    """
+    session_id = _normalize_session_id(session_id)
+    sql = "SELECT * FROM scans WHERE id = ?"
+    params = [_int_or_none(scan_id)]
+    if session_id is not None:
+        sql += " AND session_id = ?"
+        params.append(session_id)
     connection = _connect(db_path)
     try:
-        row = connection.execute(
-            "SELECT * FROM scans WHERE id = ?",
-            (_int_or_none(scan_id),)).fetchone()
+        row = connection.execute(sql, params).fetchone()
     except sqlite3.Error as exc:
         raise ScanHistoryError(f"Could not read the scan ({exc}).") from exc
     finally:
@@ -526,12 +566,20 @@ def get_scan(scan_id, db_path=None):
     return _row_to_record(row) if row else None
 
 
-def delete_scan(scan_id, db_path=None):
-    """Delete one record; return True only if a row was actually removed."""
+def delete_scan(scan_id, db_path=None, session_id=None):
+    """Delete one record; return True only if a row was actually removed.
+
+    With a session id, another session's record cannot be deleted.
+    """
+    session_id = _normalize_session_id(session_id)
+    sql = "DELETE FROM scans WHERE id = ?"
+    params = [_int_or_none(scan_id)]
+    if session_id is not None:
+        sql += " AND session_id = ?"
+        params.append(session_id)
     connection = _connect(db_path)
     try:
-        cursor = connection.execute(
-            "DELETE FROM scans WHERE id = ?", (_int_or_none(scan_id),))
+        cursor = connection.execute(sql, params)
         connection.commit()
         return cursor.rowcount > 0
     except sqlite3.Error as exc:
@@ -540,11 +588,20 @@ def delete_scan(scan_id, db_path=None):
         connection.close()
 
 
-def clear_history(db_path=None):
-    """Delete every record; return how many were removed."""
+def clear_history(db_path=None, session_id=None):
+    """Delete every record in scope; return how many were removed.
+
+    With a session id only that session's records are deleted.
+    """
+    session_id = _normalize_session_id(session_id)
+    sql = "DELETE FROM scans"
+    params = []
+    if session_id is not None:
+        sql += " WHERE session_id = ?"
+        params.append(session_id)
     connection = _connect(db_path)
     try:
-        cursor = connection.execute("DELETE FROM scans")
+        cursor = connection.execute(sql, params)
         connection.commit()
         return int(cursor.rowcount)
     except sqlite3.Error as exc:
@@ -554,8 +611,12 @@ def clear_history(db_path=None):
         connection.close()
 
 
-def summary(db_path=None):
-    """Summary-card counts computed from the stored records only."""
+def summary(db_path=None, session_id=None):
+    """Summary-card counts computed from the stored records only.
+
+    With a session id only that session's records are counted.
+    """
+    session_id = _normalize_session_id(session_id)
     connection = _connect(db_path)
     try:
         row = connection.execute(
@@ -575,7 +636,8 @@ def summary(db_path=None):
                 SUM(virustotal_status IN ('threat_detected', 'suspicious',
                     'no_known_threat', 'unknown')) AS vt_checked
             FROM scans
-            """).fetchone()
+            """ + (" WHERE session_id = ?" if session_id is not None else ""),
+            (session_id,) if session_id is not None else ()).fetchone()
     except sqlite3.Error as exc:
         raise ScanHistoryError(
             f"Could not summarise scan history ({exc}).") from exc
@@ -584,9 +646,10 @@ def summary(db_path=None):
     return {key: int(row[key] or 0) for key in row.keys()}
 
 
-def recent_scans(limit=5, db_path=None):
+def recent_scans(limit=5, db_path=None, session_id=None):
     """Most recent stored scans, newest first (dashboard Recent Activity)."""
-    return list_scans(db_path=db_path, sort="Newest First", limit=limit)
+    return list_scans(db_path=db_path, sort="Newest First", limit=limit,
+                      session_id=session_id)
 
 
 def date_range_bounds(option, today=None, custom_start=None, custom_end=None):

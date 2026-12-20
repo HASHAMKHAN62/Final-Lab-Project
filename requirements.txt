@@ -1,0 +1,17 @@
+# PHISHGUARD AI runtime dependencies, pinned to the verified test
+# environment (Python 3.12). Model artifacts are sensitive to
+# scikit-learn / joblib / numpy versions: retrain after upgrading
+# those, and keep the deployment Python at 3.12 (see runtime.txt and
+# the README deployment section). This file is kept identical at the
+# repository root and in Smart_Phishing_URL_Detector/ because Streamlit
+# Community Cloud looks for requirements beside the entrypoint or at
+# the repository root.
+numpy==2.5.5
+pandas==3.1.2
+scikit-learn==1.10.0
+matplotlib==3.11.2
+seaborn==0.13.2
+joblib==1.6.0
+streamlit==1.68.0
+requests==2.34.2
+google-genai==3.9.0

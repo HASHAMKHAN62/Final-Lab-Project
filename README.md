@@ -317,6 +317,9 @@ external threat-intelligence provider integrated.
 Final-Lab-Project/
 ├── README.md
 ├── .gitignore
+├── requirements.txt            # pinned deps (identical copy in app folder)
+├── runtime.txt                 # python-3.12 (also select in Cloud UI)
+├── .streamlit/config.toml      # dark theme (mirrors app folder copy)
 └── Smart_Phishing_URL_Detector/
     ├── app.py                  # Streamlit entry point (5 pages)
     ├── ui.py                   # theme, components, pure helpers
@@ -324,6 +327,7 @@ Final-Lab-Project/
     ├── threat_intel.py         # VirusTotal v3 lookup + cache
     ├── hybrid_detector.py      # ML + VirusTotal combination rules
     ├── scan_history.py         # SQLite persistence (parameterised)
+    ├── model_artifacts.py      # deployment config + artifact download
     ├── train_models.py         # cleaning, training, evaluation
     ├── QA_REPORT.md            # Phase 6 audit, tests, limitations
     ├── requirements.txt
@@ -380,6 +384,126 @@ library plus `requests` exception types. See
 `Smart_Phishing_URL_Detector/QA_REPORT.md` for the Phase 6 audit, exact
 test counts, which live checks still need a local run, and the demo
 runbook.
+
+## Public deployment (Streamlit Community Cloud)
+
+The local run remains the **primary demo path**. A Community Cloud
+deployment is a backup/shareable link, prepared as follows. Read the
+memory warning first -- it is measured, not theoretical.
+
+> **Memory warning (measured 2026-12-20):** loading all three model
+> artifacts in the pinned Python 3.12 environment peaked at
+> **~3,800 MB RSS** (`resource.getrusage` peak while loading
+> `improved_pipeline.joblib`, `random_forest.joblib`, and
+> `logistic_regression.joblib`; the improved pipeline alone peaked at
+> ~2,600 MB). Streamlit's reported Community Cloud resource range is
+> roughly 690 MB-2.7 GB, so **the app may run out of memory on the free
+> tier** and this deployment is not guaranteed to stay up. Nothing was
+> shrunk or retrained to fit; that would change the validated models.
+> Treat the public link as best-effort and keep the local run primary.
+
+### 1. Host the model artifacts (GitHub Release assets)
+
+Model files are gitignored, so the deployed app downloads missing
+artifacts on startup from a configured base URL
+(`Smart_Phishing_URL_Detector/model_artifacts.py`: atomic
+`.part`-then-rename download, optional SHA-256 verification, clear
+error instead of a fake model on failure). Host them as GitHub Release
+assets:
+
+1. Retrain locally so the artifacts match the pinned versions
+   (`python train_models.py` inside `Smart_Phishing_URL_Detector/`).
+2. On GitHub, open `HASHAMKHAN62/Final-Lab-Project` -> **Releases** ->
+   **Draft a new release**, pick a tag (e.g. `models-v1`), and upload
+   exactly these three files from `Smart_Phishing_URL_Detector/models/`
+   with exactly these names:
+   - `improved_pipeline.joblib`
+   - `random_forest.joblib`
+   - `logistic_regression.joblib`
+3. Record each file's SHA-256 before uploading:
+
+   ```powershell
+   # Windows PowerShell, from Smart_Phishing_URL_Detector\models
+   Get-FileHash .\improved_pipeline.joblib -Algorithm SHA256
+   Get-FileHash .\random_forest.joblib -Algorithm SHA256
+   Get-FileHash .\logistic_regression.joblib -Algorithm SHA256
+   ```
+
+   ```bash
+   # macOS/Linux
+   sha256sum improved_pipeline.joblib random_forest.joblib logistic_regression.joblib
+   ```
+
+   The base URL is then
+   `https://github.com/HASHAMKHAN62/Final-Lab-Project/releases/download/<tag>`
+   and each asset downloads from `<base URL>/<filename>`.
+
+### 2. Create the Community Cloud app
+
+1. Go to https://share.streamlit.io and sign in with GitHub.
+2. **Create app** -> **Deploy a public app from GitHub**.
+3. Repository: `HASHAMKHAN62/Final-Lab-Project`, branch: `main`,
+   main file path: `Smart_Phishing_URL_Detector/app.py`.
+4. In **Advanced settings**, select **Python 3.12** (the repo-root
+   `runtime.txt` records `python-3.12`, but Community Cloud uses the
+   version selected in its UI, so set it there too). Pinned
+   dependencies are in `requirements.txt` at both the repo root and
+   beside the entrypoint (identical files); the dark-theme
+   `.streamlit/config.toml` likewise exists at the root and in the app
+   folder, and all app paths are resolved relative to `app.py`, so the
+   subdirectory entrypoint works from the repo root.
+5. Paste the secrets below into the app's **Secrets** settings, then
+   **Deploy**.
+
+### 3. Secrets (placeholders -- fresh, rotated keys only)
+
+```toml
+[DEPLOYMENT]
+PUBLIC = true
+MODEL_ARTIFACT_BASE_URL = "https://github.com/HASHAMKHAN62/Final-Lab-Project/releases/download/<tag>"
+MODEL_SHA256_IMPROVED_PIPELINE = "<sha256-of-improved_pipeline.joblib>"
+MODEL_SHA256_RANDOM_FOREST = "<sha256-of-random_forest.joblib>"
+MODEL_SHA256_LOGISTIC_REGRESSION = "<sha256-of-logistic_regression.joblib>"
+
+[VIRUSTOTAL]
+API_KEY = "<fresh-rotated-virustotal-key>"
+
+[GEMINI]
+API_KEY = "<fresh-rotated-gemini-key>"
+MODEL = "gemini-2.5-flash"
+```
+
+Never put real keys in the repo or in chat; any key that has ever been
+pasted anywhere must be revoked/rotated and replaced with a fresh one
+entered only in the Community Cloud Secrets settings (or the local
+gitignored `secrets.toml`). The `[VIRUSTOTAL]`/`[GEMINI]` sections are
+optional -- without them those panels show their honest
+not-configured state. Equivalent environment variables exist for
+non-Streamlit hosting (`PHISHGUARD_PUBLIC_DEPLOYMENT`,
+`MODEL_ARTIFACT_BASE_URL`, `MODEL_SHA256_*`; see `.env.example`).
+
+### 4. What public mode changes
+
+- **Per-session history:** with `PUBLIC = true` (or
+  `PHISHGUARD_PUBLIC_DEPLOYMENT`), scan history is scoped to each
+  visitor's session: dashboard counts, history list/filters, CSV
+  export, delete and clear only ever touch that session's rows, and
+  the UI says so. Scans are not shared with other visitors and become
+  inaccessible when the session ends; rows may remain in the server's
+  ephemeral database until it restarts, scoped to a session id nobody
+  else can use. Local runs are unchanged (persistent single-user
+  SQLite history).
+- **Sleep/wake:** Community Cloud apps sleep after about 12 hours
+  without traffic; the first visitor waits for the app to wake and, on
+  a fresh container, for the model artifacts to download again. Open
+  the link yourself before sharing it.
+- **Shared quotas:** every visitor spends the same VirusTotal free
+  quota (4 requests/minute, 500/day) and Gemini quota. Lookups stay
+  opt-in per scan via the existing toggles and are cached; rate-limit
+  responses are shown as "API unavailable", never as a clean result.
+- **Local stays primary:** for the lab demo, run locally
+  (`streamlit run app.py`) where the models are already on disk and
+  memory is not capped; use the public link only for sharing/backup.
 
 ## Limitations
 
