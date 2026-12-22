@@ -44,7 +44,7 @@ import scan_history
 import ui
 from components.uiverse_button import uiverse_button
 from features import FEATURE_NAMES, extract_url_features, validate_url
-from homograph import assess_homograph
+from homograph import assess_homograph, final_verdict
 from hybrid_detector import combine_results
 from uncertainty import assess_uncertainty
 from threat_intel import lookup_url, resolve_api_key
@@ -612,6 +612,14 @@ def render_ml_section(result):
     # this check; pure function, the URL is never visited.
     homograph = result.get("homograph") or assess_homograph(
         result.get("url", ""))
+    verdict = final_verdict(homograph, result["primary_category"])
+    if verdict["override"]:
+        st.markdown(ui.hybrid_banner_html(
+            "Final verdict",
+            "danger",
+            verdict["label"],
+            verdict["explanation"],
+            conflict=True), unsafe_allow_html=True)
     if homograph.get("flagged"):
         st.markdown(ui.hybrid_banner_html(
             "Homograph warning (" + homograph["severity"] + ") — "
@@ -655,15 +663,15 @@ def render_ml_section(result):
             else:
                 st.markdown(ui.model_card_html(
                     short_name, role, prediction["category"],
-                    prediction["probabilities"]),
+                    prediction["probabilities"],
+                    homograph_override=verdict["override"]),
                     unsafe_allow_html=True)
     primary = result["primary_category"]
-    if homograph.get("flagged") and primary == "benign":
-        st.write("The ML models predicted benign from character "
-                 "patterns, but the homograph check above overrides "
-                 "any 'safe' reading: do not enter credentials or "
-                 "download anything from this address. Verify it "
-                 "through a trusted source first.")
+    if verdict["override"]:
+        st.write("Final verdict: PHISHING / LOOKALIKE — do not trust "
+                 "this address. Do not enter credentials or download "
+                 "anything from it. Reach the real site by typing its "
+                 "address yourself or using a saved bookmark.")
     elif uncertainty["status"] == "clear":
         st.write(CATEGORY_ADVICE[primary])
     else:
@@ -671,8 +679,11 @@ def render_ml_section(result):
                  "address through a trusted source before entering "
                  "credentials or downloading anything.")
     st.caption(
-        f"Primary verdict model: {result['primary_model']}. Probabilities are "
-        "the models' own class probabilities, not a combined threat score.")
+        f"Primary model: {result['primary_model']}. Probabilities are "
+        "the models' own unchanged class probabilities, not a combined "
+        "threat score."
+        + (" Final verdict overridden by the homograph check."
+           if verdict["override"] else ""))
 
 
 def render_virustotal_section(result):
@@ -782,8 +793,15 @@ def render_hybrid_section(result):
     homograph = result.get("homograph") or assess_homograph(
         result.get("url", ""))
     if homograph.get("flagged"):
-        headline = homograph["headline"] + " " + headline
-        explanation = (homograph["explanation"] + " " + explanation)
+        verdict = final_verdict(
+            homograph, result.get("primary_category"))
+        if verdict["override"]:
+            headline = verdict["label"] + ". " + headline
+            explanation = (verdict["explanation"] + " "
+                           + homograph["explanation"] + " " + explanation)
+        else:
+            headline = homograph["headline"] + " " + headline
+            explanation = (homograph["explanation"] + " " + explanation)
         conflict = True
     st.markdown(ui.hybrid_banner_html(
         status["label"],

@@ -409,7 +409,7 @@ def probability_bars_html(probabilities):
     return "".join(parts)
 
 
-def model_card_html(title, role, category, probabilities, unavailable_reason=""):
+def model_card_html(title, role, category, probabilities, unavailable_reason="", homograph_override=False):
     """One ML model card, or an honest unavailable card when category is None."""
     header = (
         f'<div class="pg-model-role">{html.escape(str(role))}</div>'
@@ -425,11 +425,26 @@ def model_card_html(title, role, category, probabilities, unavailable_reason="")
     category = str(category).lower()
     color = CATEGORY_COLORS.get(category, COLORS["text_secondary"])
     label = CATEGORY_LABELS.get(category, category)
+    note = ""
+    if homograph_override:
+        # Strong lookalike: never headline a benign model result in
+        # green. Probabilities below stay exactly as the model gave.
+        color = COLORS["danger"]
+        if category == "benign":
+            label = "Phishing (lookalike override)"
+            note = ('<div class="pg-stat-desc">Model-only prediction: '
+                    'Benign — overridden by the homograph check. '
+                    'Percentages are unchanged model probabilities.</div>')
+        else:
+            note = ('<div class="pg-stat-desc">Final verdict: phishing / '
+                    'lookalike (homograph check). Percentages are '
+                    'unchanged model probabilities.</div>')
     return (
         '<div class="pg-card pg-model-card">' + header
         + f'<div class="pg-model-category" style="color:{color}">'
         + f'<span class="pg-dot" style="background:{color}"></span> '
         + f"{html.escape(label)}</div>"
+        + note
         + probability_bars_html(probabilities)
         + "</div>"
     )

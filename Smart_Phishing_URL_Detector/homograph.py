@@ -9,8 +9,10 @@ phishing technique, and a benign ML prediction on one must never be
 presented as confidently safe.
 
 This module is a deterministic, explainable check -- not a model, not a
-threat score, and not a domain allow/deny list. It never changes the ML
-category; it only adds a warning the UI must surface alongside it.
+threat score, and not a domain allow/deny list. It never changes ML
+probabilities; a ``strong`` result overrides the *final displayed
+verdict* to phishing/lookalike (see ``final_verdict``), because a
+mixed-script lookalike hostname is itself the phishing signal.
 No domain (brand or otherwise) is hardcoded: the rule is purely about
 the scripts/characters present in the hostname.
 
@@ -211,3 +213,34 @@ def assess_homograph(url):
         "explanation": explanation,
     })
     return result
+
+
+def final_verdict(homograph, primary_category):
+    """Overall displayed verdict after the homograph rule layer.
+
+    Strong homograph => PHISHING / LOOKALIKE regardless of the ML
+    category. ML probabilities are untouched and remain model-only
+    evidence. Caution/none never override.
+    """
+    strong = bool(homograph) and homograph.get("severity") == "strong"
+    if strong:
+        return {
+            "override": True,
+            "category": "phishing",
+            "label": "PHISHING / LOOKALIKE — DO NOT TRUST",
+            "level": "danger",
+            "explanation": (
+                "Final verdict overridden by the homograph check: this "
+                "hostname mixes lookalike letters from different "
+                "alphabets, a classic phishing technique. The ML "
+                "percentages below are model-only character-pattern "
+                "predictions and are unchanged; a benign model result "
+                "here does not make this address safe."),
+        }
+    return {
+        "override": False,
+        "category": primary_category,
+        "label": "",
+        "level": "",
+        "explanation": "",
+    }
