@@ -47,6 +47,26 @@ CHECKSUM_SETTING_NAMES = {
     "logistic_regression.joblib": "MODEL_SHA256_LOGISTIC_REGRESSION",
 }
 
+# Public deployment memory budget: the Improved primary model already
+# contains its own Random Forest (for host-only URLs), so also loading
+# the separate Random Forest comparison artifact (~174 MB on disk,
+# ~2.5 GB RSS unpickled alongside the primary) duplicates a whole
+# forest and OOM-killed the free-tier public app on startup
+# (2026-12-22). In public mode the comparison forest is therefore not
+# downloaded or loaded; the Improved primary + Logistic Regression
+# baseline run, and the scanner labels the difference honestly. Local
+# runs load all three models unchanged.
+PUBLIC_SKIPPED_FILENAMES = frozenset({"random_forest.joblib"})
+
+
+def artifacts_for_mode(filenames, public):
+    """Artifact filenames to download/load for this deployment mode."""
+    if not public:
+        return list(filenames)
+    return [name for name in filenames
+            if name not in PUBLIC_SKIPPED_FILENAMES]
+
+
 _TRUTHY = {"1", "true", "yes", "on"}
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 

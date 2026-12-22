@@ -500,6 +500,13 @@ non-Streamlit hosting (`PHISHGUARD_PUBLIC_DEPLOYMENT`,
   ephemeral database until it restarts, scoped to a session id nobody
   else can use. Local runs are unchanged (persistent single-user
   SQLite history).
+- **Lighter model set:** public mode downloads/loads only the Improved
+  primary model and the Logistic Regression baseline. The separate
+  Random Forest comparison artifact is skipped (the primary already
+  contains a Random Forest for host-only URLs; loading both forests
+  OOM-killed the free-tier app on 2026-12-22), and the scanner labels
+  this honestly. Models also load lazily when the scanner page opens,
+  not at app startup. Local runs load all three models unchanged.
 - **Sleep/wake:** Community Cloud apps sleep after about 12 hours
   without traffic; the first visitor waits for the app to wake and, on
   a fresh container, for the model artifacts to download again. Open

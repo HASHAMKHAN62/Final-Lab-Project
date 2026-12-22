@@ -372,7 +372,28 @@ class RootDeploymentFilesTests(unittest.TestCase):
         # misconfiguration is undiagnosable from the UI.
         source = (BASE / "app.py").read_text(encoding="utf-8")
         self.assertIn("Some model artifacts could not be loaded", source)
-        self.assertIn("len(models) < len(MODEL_FILES)", source)
+        self.assertIn("len(models) < expected_models", source)
+
+    def test_public_mode_skips_comparison_forest_only(self):
+        # The Improved primary already contains a Random Forest;
+        # loading the separate comparison forest too OOM-killed the
+        # free-tier public app. Public: Improved + LR. Local: all.
+        files = ["improved_pipeline.joblib", "random_forest.joblib",
+                 "logistic_regression.joblib"]
+        self.assertEqual(
+            model_artifacts.artifacts_for_mode(files, public=True),
+            ["improved_pipeline.joblib", "logistic_regression.joblib"])
+        self.assertEqual(
+            model_artifacts.artifacts_for_mode(files, public=False), files)
+
+    def test_public_scanner_labels_missing_comparison_model(self):
+        source = (BASE / "app.py").read_text(encoding="utf-8")
+        self.assertIn("not loaded here to fit the free hosting memory",
+                      source)
+        # Models load lazily on the scanner page, not at startup.
+        self.assertIn('if active_page == "scanner":\n'
+                      '    models, metrics, problems = load_artifacts()',
+                      source)
 
 
 if __name__ == "__main__":
