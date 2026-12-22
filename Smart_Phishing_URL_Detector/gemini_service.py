@@ -184,6 +184,15 @@ def build_evidence(url, features, ml_predictions, agreement,
         "prediction_uncertainty": uncertainty or {},
         # Deterministic homograph/lookalike-domain rule check
         # (homograph.py); evidence only, like everything else here.
+        "final_verdict": {
+            "override": bool(homograph) and homograph.get("severity") == "strong",
+            "label": ("PHISHING / LOOKALIKE — DO NOT TRUST"
+                      if homograph and homograph.get("severity") == "strong"
+                      else "ML primary category stands"),
+            "note": ("Strong homograph overrides the final verdict; "
+                     "ML probabilities are model-only and unchanged."
+                     if homograph and homograph.get("severity") == "strong"
+                     else "No homograph override.")},
         "homograph_check": homograph or {"flagged": False,
                                          "severity": "none"},
         "virustotal": vt if vt is not None else {
