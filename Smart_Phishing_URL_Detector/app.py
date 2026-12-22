@@ -158,14 +158,22 @@ def load_artifacts():
     # and the usual local "not present" guidance below. Download
     # failures are reported as problems, never faked as loaded models.
     deployment_secrets = get_deployment_secrets()
+    # Public mode loads Improved + Logistic Regression only: the
+    # primary already contains a Random Forest, and loading the
+    # separate comparison forest too OOM-killed the free-tier app.
+    # Local runs load all three (model_artifacts.PUBLIC_SKIPPED_*).
+    wanted_files = model_artifacts.artifacts_for_mode(
+        MODEL_FILES.values(), is_public_deployment())
     download_problems = model_artifacts.ensure_model_artifacts(
-        MODELS_DIR, MODEL_FILES.values(),
+        MODELS_DIR, wanted_files,
         base_url=model_artifacts.artifact_base_url(
             os.environ, deployment_secrets),
         checksums=model_artifacts.artifact_checksums(
             os.environ, deployment_secrets))
     problems.extend(download_problems.values())
     for label, filename in MODEL_FILES.items():
+        if filename not in wanted_files:
+            continue
         path = MODELS_DIR / filename
         if not path.exists():
             if filename not in download_problems:
@@ -997,10 +1005,20 @@ def render_scanner(models, metrics, problems):
     # made a deployment misconfiguration (e.g. a malformed configured
     # SHA-256 checksum, which blocks that artifact's download) look like a
     # simply-absent file, with no diagnosable cause on screen or in logs.
-    if problems and len(models) < len(MODEL_FILES):
+    expected_models = len(model_artifacts.artifacts_for_mode(
+        MODEL_FILES.values(), is_public_deployment()))
+    if problems and len(models) < expected_models:
         st.error("Some model artifacts could not be loaded:")
         for problem in problems:
             st.write(f"- {problem}")
+    if is_public_deployment() and "Random Forest" not in (
+            _available_short_models(models)):
+        st.info(
+            "Public deployment runs the Improved primary model and the "
+            "Logistic Regression baseline. The Random Forest comparison "
+            "model is not loaded here to fit the free hosting memory "
+            "limit (the primary model already contains a Random Forest "
+            "for host-only URLs); it runs in the local version.")
 
     st.session_state.setdefault("scanner_url", "")
     st.session_state.setdefault("last_scan", None)
@@ -1940,7 +1958,16 @@ st.set_page_config(
 )
 ui.inject_css()
 
-models, metrics, problems = load_artifacts()
+# Models load lazily on the scanner page only: unpickling the forests
+# is the memory peak, and dashboard/analytics/history/about need only
+# metrics.json. This keeps public startup light and avoids paying the
+# model memory cost for visitors who never scan.
+metrics = None
+if METRICS_PATH.exists():
+    try:
+        metrics = json.loads(METRICS_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        metrics = None
 vt_configured = get_virustotal_api_key() is not None
 st.session_state.setdefault("page", "dashboard")
 # Phase 6 QA: an unknown/stale page key must fall back to the dashboard
@@ -1953,6 +1980,7 @@ ui.render_sidebar(active_page)
 ui.render_top_bar(active_page)
 
 if active_page == "scanner":
+    models, metrics, problems = load_artifacts()
     render_scanner(models, metrics, problems)
 elif active_page == "analytics":
     render_analytics(metrics)
