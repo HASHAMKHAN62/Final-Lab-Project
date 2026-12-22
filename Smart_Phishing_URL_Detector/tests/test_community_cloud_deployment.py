@@ -274,6 +274,22 @@ class ArtifactDownloadTests(unittest.TestCase):
         self.assertIn("random_forest.joblib", problems)
         self.assertEqual(self.calls, [])
 
+    def test_truncated_checksum_blocks_only_that_artifact(self):
+        # Regression: a 63-character configured SHA-256 (one hex digit
+        # dropped when copying) silently blocked the improved model's
+        # download on the public deployment while the other artifacts,
+        # with valid checksums, loaded fine.
+        problems = model_artifacts.ensure_model_artifacts(
+            self.models, ["improved_pipeline.joblib"],
+            base_url="https://example.invalid/v1",
+            checksums={"improved_pipeline.joblib": "a" * 63},
+            http_get=self.fake_get())
+        self.assertIn("improved_pipeline.joblib", problems)
+        self.assertIn("64-character", problems["improved_pipeline.joblib"])
+        self.assertEqual(self.calls, [])
+        self.assertFalse(
+            (self.models / "improved_pipeline.joblib").exists())
+
 
 class DeploymentConfigTests(unittest.TestCase):
     def test_public_flag_env_or_secret(self):
@@ -349,6 +365,14 @@ class RootDeploymentFilesTests(unittest.TestCase):
         self.assertIn("uuid.uuid4()", source)
         self.assertIn("only your session", source)
         self.assertIn("ensure_model_artifacts", source)
+
+    def test_scanner_surfaces_artifact_problems_when_some_models_load(self):
+        # A missing model must show its exact load/download problem even
+        # when other models loaded; otherwise a deployment
+        # misconfiguration is undiagnosable from the UI.
+        source = (BASE / "app.py").read_text(encoding="utf-8")
+        self.assertIn("Some model artifacts could not be loaded", source)
+        self.assertIn("len(models) < len(MODEL_FILES)", source)
 
 
 if __name__ == "__main__":

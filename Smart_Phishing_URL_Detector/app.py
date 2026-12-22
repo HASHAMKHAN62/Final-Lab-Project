@@ -992,6 +992,15 @@ def render_scanner(models, metrics, problems):
             "checkout (model files are not committed to git), so the "
             "comparison models are being used. To train all models, run:")
         st.code(TRAIN_COMMAND)
+    # Surface the exact load/download problem for any missing model, even
+    # when other models loaded. Hiding it behind the generic warning above
+    # made a deployment misconfiguration (e.g. a malformed configured
+    # SHA-256 checksum, which blocks that artifact's download) look like a
+    # simply-absent file, with no diagnosable cause on screen or in logs.
+    if problems and len(models) < len(MODEL_FILES):
+        st.error("Some model artifacts could not be loaded:")
+        for problem in problems:
+            st.write(f"- {problem}")
 
     st.session_state.setdefault("scanner_url", "")
     st.session_state.setdefault("last_scan", None)
