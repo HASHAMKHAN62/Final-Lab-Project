@@ -45,6 +45,7 @@ import scan_history
 import ui
 from components.uiverse_button import uiverse_button
 from features import FEATURE_NAMES, extract_url_features, validate_url
+from homograph import assess_homograph
 from hybrid_detector import combine_results
 import ml_pipeline  # noqa: F401  (imported so the improved pipeline artifact unpickles)
 from ml_pipeline import IMPROVED_MODEL_FILE, IMPROVED_MODEL_NAME
@@ -520,6 +521,14 @@ def run_scan(url, models, primary_short, vt_enabled, gemini_enabled=False):
         features = extract_url_features(url)
         vector = pd.DataFrame([features])[FEATURE_NAMES]
         st.write("Lexical URL features extracted.")
+        # Transparent rule layer (homograph.py): mixed-script /
+        # lookalike hostnames the ML models cannot see. Never changes
+        # the ML category; a benign prediction on a flagged hostname
+        # must not be presented as confidently safe.
+        homograph = assess_homograph(url)
+        if homograph["flagged"]:
+            st.write("Homograph check: lookalike/internationalised "
+                     "hostname flagged (" + homograph["severity"] + ").")
 
         ml_predictions = {}
         for short_name, _role in MODEL_DISPLAY:
@@ -561,7 +570,8 @@ def run_scan(url, models, primary_short, vt_enabled, gemini_enabled=False):
             gemini_result = gemini_service.analyse(
                 url, features=features, ml_predictions=ml_predictions,
                 agreement=agreement, uncertainty=uncertainty,
-                vt_result=vt_result, api_key=g_key, model=g_model,
+                vt_result=vt_result, homograph=homograph,
+                api_key=g_key, model=g_model,
                 enabled=True).to_dict()
             st.write("Gemini AI analysis "
                      + ("complete." if gemini_result["status"] == "success"
@@ -583,6 +593,7 @@ def run_scan(url, models, primary_short, vt_enabled, gemini_enabled=False):
         "hybrid_status": ui.hybrid_status(ml_predictions, vt_status),
         "agreement": agreement,
         "uncertainty": uncertainty,
+        "homograph": homograph,
         "gemini": gemini_result,
         "gemini_enabled": gemini_enabled,
     }
@@ -598,6 +609,19 @@ def render_ml_section(result):
         "Local four-class classification — benign, defacement, phishing, malware"),
         unsafe_allow_html=True)
     agreement = result["agreement"]
+    # Recomputed from the URL for stored history records that predate
+    # this check; pure function, the URL is never visited.
+    homograph = result.get("homograph") or assess_homograph(
+        result.get("url", ""))
+    if homograph.get("flagged"):
+        st.markdown(ui.hybrid_banner_html(
+            "Homograph warning (" + homograph["severity"] + ") — "
+            "lookalike domain check",
+            "danger" if homograph["severity"] == "strong" else "warning",
+            homograph["headline"],
+            homograph["explanation"] + " "
+            + " ".join(homograph.get("reasons") or []),
+            conflict=True), unsafe_allow_html=True)
     st.markdown(
         f'<div class="pg-agreement">{html.escape(agreement["message"])}</div>',
         unsafe_allow_html=True)
@@ -607,7 +631,9 @@ def render_ml_section(result):
         .get("probabilities") or {},
         result["ml_predictions"])
     level = {"clear": "ok" if result["primary_category"] == "benign"
-             else "danger",
+             and not homograph.get("flagged") else
+             ("warning" if result["primary_category"] == "benign"
+              else "danger"),
              "low_confidence": "warning",
              "disagreement": "warning",
              "insufficient_evidence": "caution"}.get(
@@ -633,7 +659,13 @@ def render_ml_section(result):
                     prediction["probabilities"]),
                     unsafe_allow_html=True)
     primary = result["primary_category"]
-    if uncertainty["status"] == "clear":
+    if homograph.get("flagged") and primary == "benign":
+        st.write("The ML models predicted benign from character "
+                 "patterns, but the homograph check above overrides "
+                 "any 'safe' reading: do not enter credentials or "
+                 "download anything from this address. Verify it "
+                 "through a trusted source first.")
+    elif uncertainty["status"] == "clear":
         st.write(CATEGORY_ADVICE[primary])
     else:
         st.write("Do not treat this as a confirmed verdict. Verify the "
@@ -748,8 +780,17 @@ def render_hybrid_section(result):
             "combine. That absence says nothing about the URL's safety; "
             "enable the VirusTotal toggle and scan again for a second opinion.")
         conflict = result["agreement"]["status"] == "disagree"
+    homograph = result.get("homograph") or assess_homograph(
+        result.get("url", ""))
+    if homograph.get("flagged"):
+        headline = homograph["headline"] + " " + headline
+        explanation = (homograph["explanation"] + " " + explanation)
+        conflict = True
     st.markdown(ui.hybrid_banner_html(
-        status["label"], status["level"], headline, explanation,
+        status["label"],
+        "danger" if homograph.get("severity") == "strong"
+        else status["level"],
+        headline, explanation,
         conflict=conflict), unsafe_allow_html=True)
 
     vt = result["vt_result"]

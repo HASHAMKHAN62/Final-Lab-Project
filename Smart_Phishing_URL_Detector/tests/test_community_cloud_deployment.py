@@ -205,6 +205,24 @@ class ArtifactDownloadTests(unittest.TestCase):
         self.assertEqual(
             (self.models / "random_forest.joblib").read_bytes(), b"local")
 
+    def test_stale_existing_artifact_replaced_when_checksum_differs(self):
+        # Regression: a stale committed logistic_regression.joblib
+        # (11-feature) shadowed the release artifact on the public
+        # app, so Logistic Regression was always unavailable there.
+        self.models.mkdir(parents=True)
+        (self.models / "logistic_regression.joblib").write_bytes(b"stale")
+        content = b"fresh-model-bytes"
+        digest = hashlib.sha256(content).hexdigest()
+        problems = model_artifacts.ensure_model_artifacts(
+            self.models, ["logistic_regression.joblib"],
+            base_url="https://example.invalid/v1",
+            checksums={"logistic_regression.joblib": digest},
+            http_get=self.fake_get(content))
+        self.assertEqual(problems, {})
+        self.assertEqual(
+            (self.models / "logistic_regression.joblib").read_bytes(),
+            content)
+
     def test_missing_config_makes_no_call_and_no_problem(self):
         problems = model_artifacts.ensure_model_artifacts(
             self.models, ["random_forest.joblib"], base_url=None,

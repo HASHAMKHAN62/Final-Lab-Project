@@ -102,6 +102,17 @@ def artifact_checksums(env=None, secrets=None):
     return checksums
 
 
+def _sha256_of(path):
+    digest = hashlib.sha256()
+    try:
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(_CHUNK_SIZE), b""):
+                digest.update(chunk)
+    except OSError:
+        return None
+    return digest.hexdigest()
+
+
 class ArtifactDownloadError(Exception):
     """Raised when an artifact download or verification fails."""
 
@@ -181,7 +192,14 @@ def ensure_model_artifacts(models_dir, filenames, base_url=None,
     for filename in filenames:
         path = models_dir / filename
         if path.exists():
-            continue
+            # A stale artifact committed to the repo (e.g. the old
+            # 11-feature logistic_regression.joblib) would otherwise
+            # shadow the configured release artifact forever and be
+            # rejected at load time. When a checksum is configured
+            # and the existing file does not match it, replace it.
+            expected = checksums.get(filename)
+            if not expected or _sha256_of(path) == expected.lower():
+                continue
         try:
             download_artifact(path, base_url,
                               expected_sha256=checksums.get(filename),

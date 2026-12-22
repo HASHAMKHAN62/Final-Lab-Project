@@ -10,6 +10,13 @@ Regression baseline) trained on the `malicious_phish.csv` dataset
 adds an external threat-intelligence second opinion (see below); the app
 works fully offline without it.
 
+A transparent homograph rule layer (`homograph.py`) additionally checks
+every scanned hostname for mixed-script / lookalike characters (e.g. a
+Cyrillic "а" inside an otherwise Latin domain, or its `xn--` punycode
+form) that lexical ML features cannot see. It never changes the ML
+category and hardcodes no domain; it surfaces a strong warning so a
+benign prediction on a lookalike domain is never presented as safe.
+
 ## Interface (PHISHGUARD AI)
 
 The Streamlit app uses a dark cybersecurity dashboard shell with sidebar
