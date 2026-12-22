@@ -155,7 +155,7 @@ def is_configured(api_key=None):
 
 
 def build_evidence(url, features, ml_predictions, agreement,
-                   uncertainty, vt_result):
+                   uncertainty, vt_result, homograph=None):
     """Structured, JSON-safe evidence dict (no secrets, no raw VT body)."""
     vt = None
     if vt_result is not None:
@@ -182,6 +182,10 @@ def build_evidence(url, features, ml_predictions, agreement,
             } for name, pred in (ml_predictions or {}).items()},
         "model_agreement": agreement or {},
         "prediction_uncertainty": uncertainty or {},
+        # Deterministic homograph/lookalike-domain rule check
+        # (homograph.py); evidence only, like everything else here.
+        "homograph_check": homograph or {"flagged": False,
+                                         "severity": "none"},
         "virustotal": vt if vt is not None else {
             "status": "not_checked",
             "note": "VirusTotal was not checked for this scan; this is "
@@ -308,7 +312,8 @@ def _default_client_factory(api_key, timeout):
 
 
 def analyse(url, features=None, ml_predictions=None, agreement=None,
-            uncertainty=None, vt_result=None, api_key=None, model=None,
+            uncertainty=None, vt_result=None, homograph=None,
+            api_key=None, model=None,
             enabled=True, timeout=DEFAULT_TIMEOUT_SECONDS,
             client_factory=None, use_cache=True):
     """Run Gemini analysis; always returns a GeminiResult, never raises.
@@ -335,7 +340,7 @@ def analyse(url, features=None, ml_predictions=None, agreement=None,
             model=model_id, analysed_at=now)
 
     evidence = build_evidence(url, features, ml_predictions, agreement,
-                              uncertainty, vt_result)
+                              uncertainty, vt_result, homograph=homograph)
     cache_key = _cache_key(model_id, evidence)
     if use_cache and cache_key in _CACHE:
         cached = _CACHE[cache_key]
