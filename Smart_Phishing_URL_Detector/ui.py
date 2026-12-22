@@ -236,7 +236,11 @@ def model_performance_rows(metrics):
     if not metrics:
         return []
     rows = []
-    for model_name, result in (metrics.get("evaluation") or {}).items():
+    evaluation = metrics.get("evaluation") or {}
+    for model_name in ANALYTICS_MODEL_ORDER:
+        result = evaluation.get(model_name)
+        if not isinstance(result, dict):
+            continue
         report = (result.get("classification_report") or {}).get("macro avg") or {}
         rows.append({
             "model": model_name,
@@ -579,11 +583,9 @@ def scan_result_is_current(result, current_url):
 # ---------------------------------------------------------------------------
 
 # Display order for analytics: primary model first, baseline second.
-ANALYTICS_MODEL_ORDER = ["Improved (TF-IDF + lexical)", "Random Forest",
-                         "Logistic Regression"]
+ANALYTICS_MODEL_ORDER = ["Random Forest", "Logistic Regression"]
 MODEL_ROLES = {
-    "Improved (TF-IDF + lexical)": "Primary model",
-    "Random Forest": "Comparison",
+    "Random Forest": "Primary model",
     "Logistic Regression": "Baseline",
 }
 
@@ -633,9 +635,9 @@ def _evaluation(metrics):
 def analytics_model_names(metrics):
     """Model names present in metrics evaluation, in display order."""
     evaluation = _evaluation(metrics)
-    ordered = [name for name in ANALYTICS_MODEL_ORDER if name in evaluation]
-    ordered += [name for name in evaluation if name not in ordered]
-    return ordered
+    # Only the current line-up is displayed, even if an older
+    # metrics.json still carries a removed model's evaluation.
+    return [name for name in ANALYTICS_MODEL_ORDER if name in evaluation]
 
 
 def analytics_available(metrics):
@@ -1685,9 +1687,8 @@ PROJECT_OBJECTIVES = [
      "Label every scanned URL Benign, Defacement, Phishing, or "
      "Malware, with class probabilities."),
     ("analytics", "Compare machine learning models",
-     "Benchmark the improved TF-IDF + lexical pipeline against "
-     "Random Forest and a Logistic Regression baseline on the same "
-     "held-out test set."),
+     "Benchmark the Random Forest primary model against a Logistic "
+     "Regression baseline on the same held-out test set."),
     ("radar", "Enrich detection with VirusTotal",
      "Cross-check local predictions against VirusTotal vendor "
      "intelligence, shown separately and never merged into an ML label."),
@@ -1713,10 +1714,7 @@ ARCHITECTURE_STEPS = [
      "Local ML"),
     ("analytics", "Logistic Regression", "Baseline model predicts one "
      "of four categories with class probabilities.", "Local ML"),
-    ("analytics", "Improved TF-IDF + lexical", "Primary pipeline "
-     "predicts one of four categories with class probabilities.",
-     "Local ML"),
-    ("analytics", "Random Forest", "Comparison model predicts one of "
+    ("analytics", "Random Forest", "Primary model predicts one of "
      "four categories with class probabilities.", "Local ML"),
     ("radar", "VirusTotal lookup", "An existing VirusTotal report is "
      "looked up (API v3, lookup only, cached for one hour).",
@@ -1732,9 +1730,9 @@ ARCHITECTURE_STEPS = [
 ]
 
 ARCHITECTURE_LAYERS = [
-    ("Local machine learning", "features.py, ml_pipeline.py (character TF-IDF + lexical), "
-     "Random Forest and Logistic Regression running entirely on "
-     "this machine."),
+    ("Local machine learning", "features.py with the Random Forest "
+     "primary model and Logistic Regression baseline running "
+     "entirely on this machine."),
     ("External VirusTotal service", "threat_intel.py queries an "
      "existing VirusTotal API v3 report; no URL is submitted or visited."),
     ("Hybrid assessment", "hybrid_detector.py explains how the two "
@@ -1752,8 +1750,8 @@ WORKFLOW_STEPS = [
      "schemes are rejected with an explanation instead of a prediction."),
     ("Step 3: Feature Extraction", "19 lexical features are counted "
      "from the canonicalised URL string."),
-    ("Step 4: Machine Learning Classification", "The improved pipeline, "
-     "Random Forest and Logistic Regression each predict Benign, "
+    ("Step 4: Machine Learning Classification", "Random Forest and "
+     "Logistic Regression each predict Benign, "
      "Defacement, Phishing, or "
      "Malware with probabilities."),
     ("Step 5: VirusTotal Lookup", "An existing VirusTotal report is "
@@ -1779,8 +1777,6 @@ MODULE_MAP = [
      "the VirusTotal result into an explained assessment."),
     ("scan_history.py", "Persistent local SQLite scan-history storage "
      "(parameterised queries, no secrets stored)."),
-    ("ml_pipeline.py", "Improved character TF-IDF + lexical pipeline "
-     "(raw URL in, four-class probabilities out)."),
     ("uncertainty.py", "Validation-derived confidence bands and "
      "honest verdict wording."),
     ("train_models.py", "Dataset cleaning, training, evaluation, "
@@ -1832,7 +1828,7 @@ FUTURE_IMPROVEMENTS = [
     "More advanced URL feature extraction.",
     "Character-level URL analysis.",
     "Additional threat intelligence providers.",
-    "Improved model tuning and evaluation (including a domain-group "
+    "Further model tuning and evaluation (including a domain-group "
     "split).",
     "Expanded dataset coverage.",
 ]
@@ -1913,16 +1909,8 @@ def category_cards_data(metrics):
 
 
 _MODEL_DESCRIPTIONS = {
-    "Improved (TF-IDF + lexical)": (
-        "Primary model. Character TF-IDF (3-5 grams over the "
-        "canonicalised URL) unioned with the 19 lexical features, "
-        "classified by multinomial logistic regression; host-only "
-        "URLs route to the lexical Random Forest. Selected on "
-        "validation data for lower benign false positives with higher "
-        "phishing recall; see ML_FALSE_POSITIVE_REPORT.md."
-    ),
     "Random Forest": (
-        "Comparison model. Classifies URLs using an ensemble of "
+        "Primary model. Classifies URLs using an ensemble of "
         "decision trees (100 trees, random_state=42, as configured in "
         "train_models.py), capturing non-linear interactions between "
         "lexical features."

@@ -105,7 +105,7 @@ is unchanged by the UI; persistence lives in `scan_history.py`.
 Google Gemini is a third, *interpretive* engine alongside the ML models
 and VirusTotal. When enabled in the scanner, the app sends Gemini the
 evidence already gathered -- the URL text, the 19 extracted lexical
-features, all three ML predictions with four-class probabilities,
+features, both ML predictions with four-class probabilities,
 model agreement/uncertainty state, and the VirusTotal status/counts (or
 an explicit "not checked") -- and Gemini returns a structured JSON
 explanation: AI assessment, summary, suspicious/benign indicators,
@@ -348,18 +348,15 @@ Final-Lab-Project/
 
 ## Results (held-out test set, from `models/metrics.json`)
 
-After the false-positive investigation (see
-`Smart_Phishing_URL_Detector/ML_FALSE_POSITIVE_REPORT.md`), the primary
-model is a routed pipeline: character TF-IDF + 19 lexical features for
-URLs with a path/query, lexical Random Forest for host-only URLs.
-Random Forest and Logistic Regression are preserved for comparison.
+The primary model is Random Forest (100 trees) over the 19 lexical
+features; Logistic Regression is kept as a baseline for comparison.
+Both are evaluated on the same stratified held-out test set.
 Benign false-positive rate = benign URLs predicted as any malicious
 category, over all benign URLs.
 
 | Model | Accuracy | Macro F1 | Phishing recall | Benign FPR |
 | --- | --- | --- | --- | --- |
-| Improved (TF-IDF + lexical, primary) | 93.2% | 0.917 | 71.9% | 3.42% |
-| Random Forest (comparison) | 91.2% | 0.888 | 66.2% | 4.22% |
+| Random Forest (primary) | 91.2% | 0.888 | 66.2% | 4.22% |
 | Logistic Regression (baseline) | 76.7% | 0.608 | 13.3% | 4.83% |
 
 Retrain locally after pulling (`python train_models.py` inside
@@ -398,16 +395,11 @@ The local run remains the **primary demo path**. A Community Cloud
 deployment is a backup/shareable link, prepared as follows. Read the
 memory warning first -- it is measured, not theoretical.
 
-> **Memory warning (measured 2026-12-20):** loading all three model
-> artifacts in the pinned Python 3.12 environment peaked at
-> **~3,800 MB RSS** (`resource.getrusage` peak while loading
-> `improved_pipeline.joblib`, `random_forest.joblib`, and
-> `logistic_regression.joblib`; the improved pipeline alone peaked at
-> ~2,600 MB). Streamlit's reported Community Cloud resource range is
-> roughly 690 MB-2.7 GB, so **the app may run out of memory on the free
-> tier** and this deployment is not guaranteed to stay up. Nothing was
-> shrunk or retrained to fit; that would change the validated models.
-> Treat the public link as best-effort and keep the local run primary.
+> **Memory note:** the Random Forest artifact is ~174 MB on disk and
+> unpickles to a large in-memory forest; models therefore load lazily
+> when the scanner page opens, not at app startup. The public
+> deployment runs the same Random Forest + Logistic Regression pair
+> as the local version.
 
 ### 1. Host the model artifacts (GitHub Release assets)
 
@@ -422,23 +414,21 @@ assets:
    (`python train_models.py` inside `Smart_Phishing_URL_Detector/`).
 2. On GitHub, open `HASHAMKHAN62/Final-Lab-Project` -> **Releases** ->
    **Draft a new release**, pick a tag (e.g. `models-v1`), and upload
-   exactly these three files from `Smart_Phishing_URL_Detector/models/`
+   exactly these two files from `Smart_Phishing_URL_Detector/models/`
    with exactly these names:
-   - `improved_pipeline.joblib`
    - `random_forest.joblib`
    - `logistic_regression.joblib`
 3. Record each file's SHA-256 before uploading:
 
    ```powershell
    # Windows PowerShell, from Smart_Phishing_URL_Detector\models
-   Get-FileHash .\improved_pipeline.joblib -Algorithm SHA256
    Get-FileHash .\random_forest.joblib -Algorithm SHA256
    Get-FileHash .\logistic_regression.joblib -Algorithm SHA256
    ```
 
    ```bash
    # macOS/Linux
-   sha256sum improved_pipeline.joblib random_forest.joblib logistic_regression.joblib
+   sha256sum random_forest.joblib logistic_regression.joblib
    ```
 
    The base URL is then
@@ -468,7 +458,6 @@ assets:
 [DEPLOYMENT]
 PUBLIC = true
 MODEL_ARTIFACT_BASE_URL = "https://github.com/HASHAMKHAN62/Final-Lab-Project/releases/download/<tag>"
-MODEL_SHA256_IMPROVED_PIPELINE = "<sha256-of-improved_pipeline.joblib>"
 MODEL_SHA256_RANDOM_FOREST = "<sha256-of-random_forest.joblib>"
 MODEL_SHA256_LOGISTIC_REGRESSION = "<sha256-of-logistic_regression.joblib>"
 
@@ -500,13 +489,10 @@ non-Streamlit hosting (`PHISHGUARD_PUBLIC_DEPLOYMENT`,
   ephemeral database until it restarts, scoped to a session id nobody
   else can use. Local runs are unchanged (persistent single-user
   SQLite history).
-- **Lighter model set:** public mode downloads/loads only the Improved
-  primary model and the Logistic Regression baseline. The separate
-  Random Forest comparison artifact is skipped (the primary already
-  contains a Random Forest for host-only URLs; loading both forests
-  OOM-killed the free-tier app on 2026-12-22), and the scanner labels
-  this honestly. Models also load lazily when the scanner page opens,
-  not at app startup. Local runs load all three models unchanged.
+- **Same model set:** public mode downloads/loads the same Random
+  Forest primary model and Logistic Regression baseline as local.
+  Models load lazily when the scanner page opens, not at app
+  startup.
 - **Sleep/wake:** Community Cloud apps sleep after about 12 hours
   without traffic; the first visitor waits for the app to wake and, on
   a fresh container, for the model artifacts to download again. Open

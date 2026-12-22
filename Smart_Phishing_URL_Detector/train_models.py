@@ -25,8 +25,6 @@ from sklearn.preprocessing import StandardScaler
 
 from evaluation import benign_false_positives
 from features import FEATURE_NAMES, extract_url_features, feature_vector
-from ml_pipeline import (IMPROVED_MODEL_FILE, IMPROVED_MODEL_NAME,
-                         RoutedImprovedModel)
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -534,7 +532,6 @@ def main():
     filenames = {
         "Logistic Regression": "logistic_regression.joblib",
         "Random Forest": "random_forest.joblib",
-        IMPROVED_MODEL_NAME: IMPROVED_MODEL_FILE,
     }
 
     evaluations = {}
@@ -563,35 +560,6 @@ def main():
         gc.collect()
         cv_results[name] = cv_result
         print(json.dumps(cv_result, sort_keys=True), flush=True)
-
-    # Improved primary pipeline (character TF-IDF + lexical), selected on
-    # a validation split carved from training data -- see
-    # ML_FALSE_POSITIVE_REPORT.md. It consumes raw URL strings; the
-    # pipeline canonicalises internally, so train/serve cannot drift.
-    # No 3-fold CV for this model: selection used the validation protocol
-    # and each fit is comparatively expensive; LR/RF CV is unchanged.
-    train_urls_list = clean_df.loc[train_index, "url"].astype(str).tolist()
-    test_urls_list = clean_df.loc[test_index, "url"].astype(str).tolist()
-    improved = RoutedImprovedModel()
-    print(f"\nTraining {IMPROVED_MODEL_NAME}...", flush=True)
-    evaluations[IMPROVED_MODEL_NAME] = evaluate_model(
-        IMPROVED_MODEL_NAME, improved, train_urls_list, y_train,
-        test_urls_list, y_test)
-    joblib.dump(improved, MODELS_DIR / IMPROVED_MODEL_FILE, compress=3)
-    del improved, train_urls_list, test_urls_list
-    gc.collect()
-    print(f"{IMPROVED_MODEL_NAME} testing accuracy: "
-          f"{evaluations[IMPROVED_MODEL_NAME]['test_accuracy']:.6f}",
-          flush=True)
-    print(f"{IMPROVED_MODEL_NAME} macro F1: "
-          f"{evaluations[IMPROVED_MODEL_NAME]['test_macro_f1']:.6f}",
-          flush=True)
-    print(f"{IMPROVED_MODEL_NAME} phishing recall: "
-          f"{evaluations[IMPROVED_MODEL_NAME]['phishing_recall']:.6f}",
-          flush=True)
-    print(f"{IMPROVED_MODEL_NAME} benign false-positive rate: "
-          f"{evaluations[IMPROVED_MODEL_NAME]['benign_false_positives']['benign_false_positive_rate']:.6f}",
-          flush=True)
 
     save_evaluation_plots(clean_df["type"].value_counts().to_dict(), evaluations)
 
@@ -622,9 +590,8 @@ def main():
         loaded = joblib.load(MODELS_DIR / filename)
         model_predictions = []
         for url, illustrative_label in illustrative:
-            model_input = ([url] if model_name == IMPROVED_MODEL_NAME
-                           else np.asarray(feature_vector(url),
-                                           dtype=float).reshape(1, -1))
+            model_input = np.asarray(feature_vector(url),
+                                     dtype=float).reshape(1, -1)
             predicted = int(loaded.predict(model_input)[0])
             probabilities = loaded.predict_proba(model_input)[0].tolist()
             predicted_category = [key for key, value in LABEL_MAP.items() if value == predicted][0]
@@ -672,7 +639,7 @@ def main():
         "evaluation": evaluations,
         "feature_importance": feature_importance,
         "disk_loaded_predictions": prediction_results,
-        "primary_model": IMPROVED_MODEL_NAME,
+        "primary_model": "Random Forest",
         "label_map": LABEL_MAP,
         "feature_names": FEATURE_NAMES,
     }
