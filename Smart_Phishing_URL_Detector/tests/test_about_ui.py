@@ -120,14 +120,11 @@ class CategoryAndModelCardTests(unittest.TestCase):
     def test_model_cards_real_metrics_and_roles(self):
         cards = ui.model_cards_data(fixture_metrics())
         self.assertEqual([c["model"] for c in cards],
-                         ["Improved (TF-IDF + lexical)", "Random Forest",
-                          "Logistic Regression"])
+                         ["Random Forest", "Logistic Regression"])
         self.assertEqual(cards[0]["role"], "Primary model")
-        self.assertEqual(cards[1]["role"], "Comparison")
-        self.assertEqual(cards[2]["role"], "Baseline")
-        self.assertFalse(cards[0]["available"])  # not in fixture metrics
-        self.assertAlmostEqual(cards[1]["accuracy"], 0.9391)
-        self.assertAlmostEqual(cards[2]["phishing_recall"], 0.0498)
+        self.assertEqual(cards[1]["role"], "Baseline")
+        self.assertAlmostEqual(cards[0]["accuracy"], 0.9391)
+        self.assertAlmostEqual(cards[1]["phishing_recall"], 0.0498)
         rendered = ui.model_cards_html(cards)
         self.assertIn("Accuracy 93.9%", rendered)
         self.assertIn("Phishing recall 5.0%", rendered)
@@ -171,8 +168,8 @@ class AboutContentTests(unittest.TestCase):
         titles = [step[1] for step in ui.ARCHITECTURE_STEPS]
         self.assertEqual(titles, [
             "URL submission", "URL validation", "Feature extraction",
-            "Logistic Regression", "Improved TF-IDF + lexical",
-            "Random Forest", "VirusTotal lookup",
+            "Logistic Regression", "Random Forest",
+            "VirusTotal lookup",
             "Hybrid assessment", "Results display",
             "Scan history storage"])
         layers = {step[3] for step in ui.ARCHITECTURE_STEPS}

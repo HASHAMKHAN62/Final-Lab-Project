@@ -16,8 +16,7 @@ storage, tech stack, workflow, real project team/instructor,
 limitations and future scope). Phase 6: final integration/QA pass
 (model-artifact validation, navigation guard; see QA_REPORT.md).
 
-- Local ML: improved character TF-IDF + lexical pipeline (primary),
-  Random Forest (comparison) + Logistic Regression (baseline),
+- Local ML: Random Forest (primary) + Logistic Regression (baseline),
   four categories -- benign, defacement, phishing, malware.
 - External intel: VirusTotal API v3 lookup (existing report only).
 - Hybrid assessment: both signals shown separately, conflicts flagged.
@@ -47,8 +46,6 @@ from components.uiverse_button import uiverse_button
 from features import FEATURE_NAMES, extract_url_features, validate_url
 from homograph import assess_homograph
 from hybrid_detector import combine_results
-import ml_pipeline  # noqa: F401  (imported so the improved pipeline artifact unpickles)
-from ml_pipeline import IMPROVED_MODEL_FILE, IMPROVED_MODEL_NAME
 from uncertainty import assess_uncertainty
 from threat_intel import lookup_url, resolve_api_key
 import gemini_service
@@ -63,12 +60,10 @@ CATEGORY_NAMES = ["benign", "defacement", "phishing", "malware"]
 # Logistic Regression is only a baseline and misses most phishing URLs
 # (about 5% phishing recall in models/metrics.json).
 MODEL_FILES = {
-    IMPROVED_MODEL_NAME: IMPROVED_MODEL_FILE,
     "Random Forest": "random_forest.joblib",
     "Logistic Regression (baseline - poor phishing recall)": "logistic_regression.joblib",
 }
 SHORT_MODEL_NAMES = {
-    IMPROVED_MODEL_NAME: IMPROVED_MODEL_NAME,
     "Random Forest": "Random Forest",
     "Logistic Regression (baseline - poor phishing recall)": "Logistic Regression",
 }
@@ -158,12 +153,10 @@ def load_artifacts():
     # and the usual local "not present" guidance below. Download
     # failures are reported as problems, never faked as loaded models.
     deployment_secrets = get_deployment_secrets()
-    # Public mode loads Improved + Logistic Regression only: the
-    # primary already contains a Random Forest, and loading the
-    # separate comparison forest too OOM-killed the free-tier app.
-    # Local runs load all three (model_artifacts.PUBLIC_SKIPPED_*).
-    wanted_files = model_artifacts.artifacts_for_mode(
-        MODEL_FILES.values(), is_public_deployment())
+    # Two models everywhere (Random Forest primary + Logistic
+    # Regression baseline): the same pair loads locally and on the
+    # free-tier public deployment.
+    wanted_files = list(MODEL_FILES.values())
     download_problems = model_artifacts.ensure_model_artifacts(
         MODELS_DIR, wanted_files,
         base_url=model_artifacts.artifact_base_url(
@@ -210,7 +203,7 @@ def load_artifacts():
         # 11-feature model with the removed is_https feature) must not be
         # fed 19-feature vectors: reject it with retrain guidance.
         n_features = getattr(model, "n_features_in_", None)
-        if (label != IMPROVED_MODEL_NAME and n_features is not None
+        if (n_features is not None
                 and int(n_features) != len(FEATURE_NAMES)):
             problems.append(
                 f"The {label.split(' (')[0]} model file ({filename}) was "
@@ -487,8 +480,7 @@ def render_dashboard(metrics, vt_configured):
 
 # (short display name, role label) in display order: primary first.
 MODEL_DISPLAY = [
-    (IMPROVED_MODEL_NAME, "Primary model — TF-IDF + lexical (RF for host-only)"),
-    ("Random Forest", "Comparison — 19 lexical features"),
+    ("Random Forest", "Primary model — 19 lexical features"),
     ("Logistic Regression", "Baseline — poor phishing recall"),
 ]
 SAMPLE_URLS = {
@@ -543,8 +535,7 @@ def run_scan(url, models, primary_short, vt_enabled, gemini_enabled=False):
             model = _model_for_short(models, short_name)
             if model is None:
                 continue
-            model_input = [url] if short_name == IMPROVED_MODEL_NAME else vector
-            category, probs = predict_with_model(model, model_input)
+            category, probs = predict_with_model(model, vector)
             ml_predictions[short_name] = {
                 "category": category,
                 "probabilities": probs,
@@ -650,7 +641,7 @@ def render_ml_section(result):
         "Prediction confidence: " + uncertainty["status"].replace("_", " "),
         level, uncertainty["headline"], uncertainty["explanation"],
         conflict=uncertainty["disagreement"]), unsafe_allow_html=True)
-    columns = st.columns(3)
+    columns = st.columns(2)
     for column, (short_name, role) in zip(columns, MODEL_DISPLAY):
         prediction = result["ml_predictions"].get(short_name)
         with column:
@@ -869,9 +860,9 @@ def render_scan_details(result, metrics):
                 "Phishing recall": ui.format_percent(row["phishing_recall"]),
             } for row in performance]), width="stretch", hide_index=True)
             st.caption(
-                "Logistic Regression is a baseline with poor phishing recall; "
-                "the improved TF-IDF + lexical pipeline is primary when "
-                "available, with Random Forest kept for comparison.")
+                "Random Forest is the primary model; Logistic Regression "
+                "is a baseline with poor phishing recall, kept for "
+                "comparison.")
 
     with st.expander("VirusTotal Details"):
         if not result["vt_enabled"]:
@@ -994,31 +985,16 @@ def render_scanner(models, metrics, problems):
         for problem in problems:
             st.write(f"- {problem}")
         return
-    if IMPROVED_MODEL_NAME not in _available_short_models(models):
-        st.warning(
-            "The improved TF-IDF + lexical model is not available in this "
-            "checkout (model files are not committed to git), so the "
-            "comparison models are being used. To train all models, run:")
-        st.code(TRAIN_COMMAND)
     # Surface the exact load/download problem for any missing model, even
     # when other models loaded. Hiding it behind the generic warning above
     # made a deployment misconfiguration (e.g. a malformed configured
     # SHA-256 checksum, which blocks that artifact's download) look like a
     # simply-absent file, with no diagnosable cause on screen or in logs.
-    expected_models = len(model_artifacts.artifacts_for_mode(
-        MODEL_FILES.values(), is_public_deployment()))
+    expected_models = len(MODEL_FILES)
     if problems and len(models) < expected_models:
         st.error("Some model artifacts could not be loaded:")
         for problem in problems:
             st.write(f"- {problem}")
-    if is_public_deployment() and "Random Forest" not in (
-            _available_short_models(models)):
-        st.info(
-            "Public deployment runs the Improved primary model and the "
-            "Logistic Regression baseline. The Random Forest comparison "
-            "model is not loaded here to fit the free hosting memory "
-            "limit (the primary model already contains a Random Forest "
-            "for host-only URLs); it runs in the local version.")
 
     st.session_state.setdefault("scanner_url", "")
     st.session_state.setdefault("last_scan", None)
@@ -1039,8 +1015,8 @@ def render_scanner(models, metrics, problems):
         '<div class="pg-scan-panel">'
         '<div class="pg-scan-title">Scan a URL</div>'
         '<div class="pg-scan-sub">Paste a suspicious link to classify it with '
-        "the improved TF-IDF + lexical model, Random Forest and Logistic "
-        "Regression, then cross-check it against "
+        "the Random Forest primary model and the Logistic Regression "
+        "baseline, then cross-check it against "
         "VirusTotal vendor intelligence. The URL is analysed from its text "
         "only — it is never visited, downloaded, or submitted for scanning."
         "</div></div>",
@@ -1844,9 +1820,9 @@ def render_about(metrics):
 
     st.markdown(ui.section_header_html(
         "MACHINE LEARNING ENGINE",
-        "The improved primary pipeline combines character TF-IDF "
-        "with the 19 lexical features; Random Forest and Logistic "
-        "Regression use the lexical features only. All use the same "
+        "Random Forest is the primary model and Logistic Regression "
+        "the baseline; both use the 19 lexical features only. Both use "
+        "the same "
         "stratified 80/20 split and identical evaluation (accuracy, "
         "precision, recall, F1, confusion matrices, phishing recall, "
         "benign false-positive rates). Metrics below are held-out "

@@ -15,8 +15,7 @@ Streamlit secrets section; either may be used):
 - ``MODEL_ARTIFACT_BASE_URL`` / ``[DEPLOYMENT] MODEL_ARTIFACT_BASE_URL``
   -- base URL the artifact filenames are appended to.
 - Optional SHA-256 per artifact, verified before the file is put in
-  place: ``MODEL_SHA256_IMPROVED_PIPELINE``,
-  ``MODEL_SHA256_RANDOM_FOREST`` and
+  place: ``MODEL_SHA256_RANDOM_FOREST`` and
   ``MODEL_SHA256_LOGISTIC_REGRESSION`` (same names as keys under
   ``[DEPLOYMENT]`` in secrets).
 
@@ -42,29 +41,19 @@ _CHUNK_SIZE = 1024 * 256
 
 # Artifact filename -> environment/secret name holding its SHA-256.
 CHECKSUM_SETTING_NAMES = {
-    "improved_pipeline.joblib": "MODEL_SHA256_IMPROVED_PIPELINE",
     "random_forest.joblib": "MODEL_SHA256_RANDOM_FOREST",
     "logistic_regression.joblib": "MODEL_SHA256_LOGISTIC_REGRESSION",
 }
 
-# Public deployment memory budget: the Improved primary model already
-# contains its own Random Forest (for host-only URLs), so also loading
-# the separate Random Forest comparison artifact (~174 MB on disk,
-# ~2.5 GB RSS unpickled alongside the primary) duplicates a whole
-# forest and OOM-killed the free-tier public app on startup
-# (2026-12-22). In public mode the comparison forest is therefore not
-# downloaded or loaded; the Improved primary + Logistic Regression
-# baseline run, and the scanner labels the difference honestly. Local
-# runs load all three models unchanged.
-PUBLIC_SKIPPED_FILENAMES = frozenset({"random_forest.joblib"})
-
-
 def artifacts_for_mode(filenames, public):
-    """Artifact filenames to download/load for this deployment mode."""
-    if not public:
-        return list(filenames)
-    return [name for name in filenames
-            if name not in PUBLIC_SKIPPED_FILENAMES]
+    """Artifact filenames to download/load for this deployment mode.
+
+    The line-up is Random Forest (primary) + Logistic Regression
+    (baseline) everywhere; that pair fits the free-tier public
+    deployment memory budget, so both modes load the same files.
+    ``public`` is accepted for call-site compatibility.
+    """
+    return list(filenames)
 
 
 _TRUTHY = {"1", "true", "yes", "on"}

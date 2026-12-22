@@ -79,92 +79,6 @@
     "total_original_records": 651191
   },
   "disk_loaded_predictions": {
-    "Improved (TF-IDF + lexical)": [
-      {
-        "illustrative_expected_category": "benign",
-        "matches": true,
-        "predicted_category": "benign",
-        "probabilities": [
-          0.6673333333333332,
-          0.0,
-          0.33266666666666667,
-          0.0
-        ],
-        "url": "https://www.google.com"
-      },
-      {
-        "illustrative_expected_category": "benign",
-        "matches": true,
-        "predicted_category": "benign",
-        "probabilities": [
-          0.7877806433479948,
-          0.0,
-          0.1779704069300923,
-          0.0342489497219131
-        ],
-        "url": "https://github.com"
-      },
-      {
-        "illustrative_expected_category": "benign",
-        "matches": true,
-        "predicted_category": "benign",
-        "probabilities": [
-          0.98,
-          0.0,
-          0.02,
-          0.0
-        ],
-        "url": "https://www.wikipedia.org"
-      },
-      {
-        "illustrative_expected_category": "benign",
-        "matches": true,
-        "predicted_category": "benign",
-        "probabilities": [
-          0.7481666666666666,
-          0.0,
-          0.25183333333333335,
-          0.0
-        ],
-        "url": "https://www.comsats.edu.pk"
-      },
-      {
-        "illustrative_expected_category": "phishing",
-        "matches": true,
-        "predicted_category": "phishing",
-        "probabilities": [
-          0.34675356867523877,
-          1.20174254726566e-05,
-          0.6531444576592995,
-          8.995623998915499e-05
-        ],
-        "url": "https://paypal-secure-login.example.com/verify-account"
-      },
-      {
-        "illustrative_expected_category": "malware",
-        "matches": true,
-        "predicted_category": "malware",
-        "probabilities": [
-          1.5803717863169236e-05,
-          8.186889348369426e-09,
-          0.009679007067320378,
-          0.9903051810279272
-        ],
-        "url": "http://192.168.50.20/free-password-update.exe"
-      },
-      {
-        "illustrative_expected_category": "benign",
-        "matches": false,
-        "predicted_category": "phishing",
-        "probabilities": [
-          0.2652096073010935,
-          0.12019746662206388,
-          0.611159588684627,
-          0.0034333373922155615
-        ],
-        "url": "https://sis.cuiatd.edu.pk/GenerateAppPassword.aspx"
-      }
-    ],
     "Logistic Regression": [
       {
         "illustrative_expected_category": "benign",
@@ -339,98 +253,6 @@
     ]
   },
   "evaluation": {
-    "Improved (TF-IDF + lexical)": {
-      "accuracy_difference": 0.024790516565789233,
-      "benign_false_positives": {
-        "benign_as_any_malicious": 2929,
-        "benign_as_defacement": 172,
-        "benign_as_malware": 27,
-        "benign_as_phishing": 2730,
-        "benign_false_positive_rate": 0.03421089515978322,
-        "benign_support": 85616,
-        "benign_to_defacement_rate": 0.002008970285927864,
-        "benign_to_malware_rate": 0.000315361614651467,
-        "benign_to_phishing_rate": 0.03188656325920389
-      },
-      "classification_report": {
-        "accuracy": 0.9319940104816571,
-        "benign": {
-          "f1-score": 0.9520284156654597,
-          "precision": 0.9386543460739463,
-          "recall": 0.9657891048402167,
-          "support": 85616.0
-        },
-        "defacement": {
-          "f1-score": 0.985301809812742,
-          "precision": 0.9824241159904037,
-          "recall": 0.9881964117091596,
-          "support": 19062.0
-        },
-        "macro avg": {
-          "f1-score": 0.917120980651636,
-          "precision": 0.932521495790183,
-          "recall": 0.9038212621214918,
-          "support": 128224.0
-        },
-        "malware": {
-          "f1-score": 0.9641003460207612,
-          "precision": 0.9865014383713211,
-          "recall": 0.9426940156481286,
-          "support": 4729.0
-        },
-        "phishing": {
-          "f1-score": 0.7670533511075814,
-          "precision": 0.8225060827250609,
-          "recall": 0.7186055162884626,
-          "support": 18817.0
-        },
-        "weighted avg": {
-          "f1-score": 0.9302748422946409,
-          "precision": 0.9298809992916421,
-          "recall": 0.9319940104816571,
-          "support": 128224.0
-        }
-      },
-      "confusion_matrix": [
-        [
-          82687,
-          172,
-          2730,
-          27
-        ],
-        [
-          146,
-          18837,
-          73,
-          6
-        ],
-        [
-          5106,
-          161,
-          13522,
-          28
-        ],
-        [
-          152,
-          4,
-          115,
-          4458
-        ]
-      ],
-      "macro_f1_difference": 0.030915449523328142,
-      "phishing_actual": 18817,
-      "phishing_correct": 13522,
-      "phishing_missed": 5295,
-      "phishing_recall": 0.7186055162884626,
-      "probability_shape": [
-        128224,
-        4
-      ],
-      "test_accuracy": 0.9319940104816571,
-      "test_macro_f1": 0.917120980651636,
-      "train_accuracy": 0.9567845270474463,
-      "train_macro_f1": 0.9480364301749642
-    },
     "Logistic Regression": {
       "accuracy_difference": 0.0002822546554311911,
       "benign_false_positives": {
@@ -664,7 +486,7 @@
     "malware": 3,
     "phishing": 2
   },
-  "primary_model": "Improved (TF-IDF + lexical)",
+  "primary_model": "Random Forest",
   "training": {
     "overlap_count": 0,
     "test_class_counts": {

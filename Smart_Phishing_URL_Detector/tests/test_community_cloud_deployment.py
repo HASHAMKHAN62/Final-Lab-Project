@@ -307,7 +307,7 @@ class DeploymentConfigTests(unittest.TestCase):
         env = {"MODEL_ARTIFACT_BASE_URL": "https://env.invalid/v1/",
                "MODEL_SHA256_RANDOM_FOREST": "A" * 64}
         secrets = {"MODEL_ARTIFACT_BASE_URL": "https://secret.invalid/v1",
-                   "MODEL_SHA256_IMPROVED_PIPELINE": "b" * 64}
+                   "MODEL_SHA256_LOGISTIC_REGRESSION": "b" * 64}
         self.assertEqual(
             model_artifacts.artifact_base_url(env, secrets),
             "https://env.invalid/v1")
@@ -317,8 +317,8 @@ class DeploymentConfigTests(unittest.TestCase):
         self.assertIsNone(model_artifacts.artifact_base_url({}, {}))
         checksums = model_artifacts.artifact_checksums(env, secrets)
         self.assertEqual(checksums["random_forest.joblib"], "a" * 64)
-        self.assertEqual(checksums["improved_pipeline.joblib"], "b" * 64)
-        self.assertNotIn("logistic_regression.joblib", checksums)
+        self.assertEqual(checksums["logistic_regression.joblib"], "b" * 64)
+        self.assertNotIn("improved_pipeline.joblib", checksums)
 
     def test_no_hardcoded_url_or_key_in_module(self):
         source = (BASE / "model_artifacts.py").read_text(encoding="utf-8")
@@ -374,22 +374,19 @@ class RootDeploymentFilesTests(unittest.TestCase):
         self.assertIn("Some model artifacts could not be loaded", source)
         self.assertIn("len(models) < expected_models", source)
 
-    def test_public_mode_skips_comparison_forest_only(self):
-        # The Improved primary already contains a Random Forest;
-        # loading the separate comparison forest too OOM-killed the
-        # free-tier public app. Public: Improved + LR. Local: all.
-        files = ["improved_pipeline.joblib", "random_forest.joblib",
-                 "logistic_regression.joblib"]
+    def test_both_modes_load_rf_and_lr(self):
+        # Line-up everywhere: Random Forest primary + Logistic
+        # Regression baseline; the same pair fits public memory.
+        files = ["random_forest.joblib", "logistic_regression.joblib"]
         self.assertEqual(
-            model_artifacts.artifacts_for_mode(files, public=True),
-            ["improved_pipeline.joblib", "logistic_regression.joblib"])
+            model_artifacts.artifacts_for_mode(files, public=True), files)
         self.assertEqual(
             model_artifacts.artifacts_for_mode(files, public=False), files)
 
-    def test_public_scanner_labels_missing_comparison_model(self):
+    def test_scanner_has_no_improved_model(self):
         source = (BASE / "app.py").read_text(encoding="utf-8")
-        self.assertIn("not loaded here to fit the free hosting memory",
-                      source)
+        self.assertNotIn("Improved (TF-IDF", source)
+        self.assertIn('"Random Forest", "Primary model', source)
         # Models load lazily on the scanner page, not at startup.
         self.assertIn('if active_page == "scanner":\n'
                       '    models, metrics, problems = load_artifacts()',

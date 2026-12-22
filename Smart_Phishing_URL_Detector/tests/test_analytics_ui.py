@@ -151,7 +151,7 @@ class TestComparisonRows(unittest.TestCase):
             ["Random Forest", "Logistic Regression"])
         self.assertIn("pg-table-winner", html_out)
         self.assertIn("94.0%", html_out)
-        self.assertIn("Random Forest (Comparison)", html_out)
+        self.assertIn("Random Forest (Primary model)", html_out)
         self.assertIn("Logistic Regression (Baseline)", html_out)
 
 
