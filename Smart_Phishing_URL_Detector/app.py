@@ -44,7 +44,8 @@ import scan_history
 import ui
 from components.uiverse_button import uiverse_button
 from features import FEATURE_NAMES, extract_url_features, validate_url
-from homograph import assess_homograph, final_verdict
+from homograph import (assess_homograph, confidence_wording,
+                       final_verdict)
 from hybrid_detector import combine_results
 from uncertainty import assess_uncertainty
 from threat_intel import lookup_url, resolve_api_key
@@ -629,8 +630,14 @@ def render_ml_section(result):
             homograph["explanation"] + " "
             + " ".join(homograph.get("reasons") or []),
             conflict=True), unsafe_allow_html=True)
+    agreement_message = agreement["message"]
+    if verdict["override"]:
+        agreement_message += (
+            " Final verdict: PHISHING / LOOKALIKE (homograph "
+            "override) — the model categories in this line are "
+            "model-only and do not override that verdict.")
     st.markdown(
-        f'<div class="pg-agreement">{html.escape(agreement["message"])}</div>',
+        f'<div class="pg-agreement">{html.escape(agreement_message)}</div>',
         unsafe_allow_html=True)
     uncertainty = result.get("uncertainty") or assess_uncertainty(
         result["primary_category"],
@@ -645,10 +652,13 @@ def render_ml_section(result):
              "disagreement": "warning",
              "insufficient_evidence": "caution"}.get(
                  uncertainty["status"], "info")
+    wording = confidence_wording(
+        uncertainty, verdict, result["primary_category"])
     st.markdown(ui.hybrid_banner_html(
-        "Prediction confidence: " + uncertainty["status"].replace("_", " "),
-        level, uncertainty["headline"], uncertainty["explanation"],
-        conflict=uncertainty["disagreement"]), unsafe_allow_html=True)
+        wording["title"], wording["level"] or level,
+        wording["headline"], wording["explanation"],
+        conflict=uncertainty["disagreement"] or verdict["override"]),
+        unsafe_allow_html=True)
     columns = st.columns(2)
     for column, (short_name, role) in zip(columns, MODEL_DISPLAY):
         prediction = result["ml_predictions"].get(short_name)
@@ -860,10 +870,18 @@ def render_scan_details(result, metrics):
                              **{ui.CATEGORY_LABELS[c]: "—" for c in CATEGORY_NAMES}})
             else:
                 probs = prediction["probabilities"]
+                detail_verdict = final_verdict(
+                    assess_homograph(result.get("url", "")),
+                    result.get("primary_category"))
+                category_label = ui.CATEGORY_LABELS.get(
+                    prediction["category"], prediction["category"])
+                if detail_verdict["override"]:
+                    category_label += (
+                        " (model only — final verdict PHISHING / "
+                        "LOOKALIKE)")
                 rows.append({
                     "Model": short_name,
-                    "Predicted category": ui.CATEGORY_LABELS.get(
-                        prediction["category"], prediction["category"]),
+                    "Predicted category": category_label,
                     **{ui.CATEGORY_LABELS[c]: f"{probs.get(c, 0.0):.2%}"
                        for c in CATEGORY_NAMES},
                 })
