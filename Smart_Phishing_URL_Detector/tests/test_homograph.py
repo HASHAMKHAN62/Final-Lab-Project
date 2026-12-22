@@ -7,7 +7,9 @@ it strongly without hardcoding any domain.
 
 import unittest
 
-from homograph import assess_homograph, final_verdict
+from homograph import (assess_homograph, confidence_wording,
+                       final_verdict)
+from uncertainty import assess_uncertainty
 import ui
 
 CYRILLIC_A = "а"  # Cyrillic small letter a, looks like Latin a
@@ -106,6 +108,40 @@ class FinalVerdictOverrideTests(unittest.TestCase):
             "Random Forest", "Primary model", "benign", dict(self.PROBS))
         self.assertIn(">Benign<", card.replace(" ", ""))
         self.assertNotIn("lookalike override", card)
+
+
+    def test_confidence_box_leads_with_final_verdict(self):
+        # Regression: amber box said "Benign prediction — clearly
+        # ahead" under the red PHISHING / LOOKALIKE verdict.
+        uncertainty = assess_uncertainty(
+            "benign", dict(self.PROBS),
+            {"Random Forest": {"category": "benign"},
+             "Logistic Regression": {"category": "phishing"}})
+        verdict = final_verdict(assess_homograph(LOOKALIKE), "benign")
+        wording = confidence_wording(uncertainty, verdict, "benign")
+        self.assertTrue(wording["headline"].startswith(
+            "PHISHING / LOOKALIKE"))
+        self.assertEqual(wording["level"], "danger")
+        self.assertNotIn("Benign prediction", wording["headline"])
+        self.assertNotIn("clearly ahead", wording["explanation"])
+        self.assertIn("Model-only note", wording["explanation"])
+        self.assertIn("overridden", wording["explanation"])
+        self.assertIn("71.8%", wording["explanation"])
+        self.assertIn("unchanged", wording["explanation"])
+
+    def test_confidence_box_unchanged_without_override(self):
+        uncertainty = assess_uncertainty(
+            "benign", dict(self.PROBS),
+            {"Random Forest": {"category": "benign"}})
+        for url in ("https://www.google.com/",
+                    "https://www.bücher.de/"):
+            verdict = final_verdict(assess_homograph(url), "benign")
+            wording = confidence_wording(uncertainty, verdict, "benign")
+            self.assertEqual(wording["headline"],
+                             uncertainty["headline"], url)
+            self.assertEqual(wording["explanation"],
+                             uncertainty["explanation"], url)
+            self.assertIsNone(wording["level"], url)
 
 
 if __name__ == "__main__":

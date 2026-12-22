@@ -244,3 +244,43 @@ def final_verdict(homograph, primary_category):
         "level": "",
         "explanation": "",
     }
+
+
+def confidence_wording(uncertainty, verdict, primary_category):
+    """Confidence-box wording that cannot contradict the final verdict.
+
+    When the strong-homograph override is active, the box leads with
+    PHISHING / LOOKALIKE and labels the model's own (possibly benign)
+    character-pattern judgement as model-only and overridden. Model
+    probabilities are never altered. Without an override the original
+    uncertainty wording is returned unchanged.
+    """
+    uncertainty = uncertainty or {}
+    if not (verdict and verdict.get("override")):
+        return {
+            "title": "Prediction confidence: "
+                     + str(uncertainty.get("status", "")).replace("_", " "),
+            "headline": uncertainty.get("headline", ""),
+            "explanation": uncertainty.get("explanation", ""),
+            "level": None,
+        }
+    category = str(primary_category or "").strip().lower() or "unknown"
+    top = uncertainty.get("top_probability")
+    margin = uncertainty.get("margin")
+    detail = ""
+    if isinstance(top, (int, float)) and isinstance(margin, (int, float)):
+        detail = (f" ({category} {top:.1%}, margin {margin:.1%} over "
+                  "the runner-up)")
+    return {
+        "title": "Final verdict — model confidence overridden",
+        "headline": "PHISHING / LOOKALIKE — do not trust this address.",
+        "explanation": (
+            "The final verdict is phishing/lookalike because this "
+            "hostname mixes lookalike letters from different alphabets. "
+            f"Model-only note: the primary model's character-pattern "
+            f"judgement was {category}{detail}, and that judgement is "
+            "overridden by the homograph check — it is not the answer "
+            "for this address. The model percentages below are "
+            "unchanged."),
+        "level": "danger",
+    }
